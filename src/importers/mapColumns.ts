@@ -10,9 +10,17 @@
  *
  * PRIVACY
  * Gemini sees the column names and a few invented rows. Your real rows never leave this computer.
+ * Column names come from the file, so they are checked for personal details before anything is sent.
  */
 import "server-only";
-import { generateText, LoadAPIKeyError, NoObjectGeneratedError, NoOutputGeneratedError, Output } from "ai";
+import {
+  APICallError,
+  generateText,
+  LoadAPIKeyError,
+  NoObjectGeneratedError,
+  NoOutputGeneratedError,
+  Output,
+} from "ai";
 import type { LanguageModel } from "ai";
 import { z } from "zod";
 import { model } from "@/agent/model";
@@ -83,6 +91,11 @@ export function makeSampleRows(sheet: Sheet): string[][] {
  *   model as a parameter is the usual way to make AI SDK code testable.
  */
 export async function mapColumns(sheet: Sheet, llm: LanguageModel = model): Promise<ColumnMapping> {
+  if (sheet.headers.some((header) => PERSONAL.test(header))) {
+    throw new ImportError(
+      "The column names in this file seem to include personal details, so nothing was sent to Gemini. Remove the rows above the table and try again.",
+    );
+  }
   const mapping = await askModel(sheet, llm);
 
   // The SDK has checked the SHAPE of the answer: every field is a string or null. It can't check
@@ -92,8 +105,15 @@ export async function mapColumns(sheet: Sheet, llm: LanguageModel = model): Prom
   const used = Object.values(mapping).filter((column) => column !== null);
   const allExist = used.every((column) => sheet.headers.includes(column));
   if (!allExist || new Set(used).size !== used.length) throw new ImportError(UNCLEAR);
+
+  // `null` means "the file has no such column", and that can be checked too.
+  const missedInvested = !mapping.investedValue && sheet.headers.some((header) => /invest/i.test(header));
+  if (missedInvested) throw new ImportError(UNCLEAR);
   return mapping;
 }
+
+/** A client ID, a PAN, an email address, a phone or account number, or a label for one of them. */
+const PERSONAL = /\b[A-Z]{2,3}\d{4}\b|\b[A-Z]{5}\d{4}[A-Z]\b|@|\d{6,}|\bclient\b|\bPAN\b/i;
 
 const UNCLEAR = "Gemini could not work out the columns in this file. Check that it is a Zerodha holdings file.";
 
@@ -154,12 +174,20 @@ function explain(error: unknown): ImportError {
       "Add your Gemini key to .env.local as GOOGLE_GENERATIVE_AI_API_KEY, then restart the app.",
     );
   }
+  // APICallError: Gemini replied with an HTTP error. These codes mean the request was refused, which
+  // is nearly always a blank or wrong key, so the SDK does not retry them.
+  if (APICallError.isInstance(error) && [400, 401, 403].includes(error.statusCode ?? 0)) {
+    console.error("Gemini refused the request:", error.message);
+    return new ImportError(
+      "Gemini refused the request. Check GOOGLE_GENERATIVE_AI_API_KEY in .env.local, then restart the app.",
+    );
+  }
   // NoObjectGeneratedError: a reply came back, but it wasn't valid JSON or didn't fit the schema.
   // NoOutputGeneratedError: the call finished without a final answer, for example cut off early.
   if (NoObjectGeneratedError.isInstance(error) || NoOutputGeneratedError.isInstance(error)) {
     return new ImportError(UNCLEAR);
   }
-  // Everything else: offline, timed out, rate limited or a rejected key. Log it for the developer.
+  // Everything else: offline, timed out or rate limited. Log it for the developer.
   // The request held no personal data, so neither does the error.
   console.error("Gemini column mapping failed:", error);
   return new ImportError(

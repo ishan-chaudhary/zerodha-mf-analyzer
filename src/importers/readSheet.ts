@@ -66,23 +66,31 @@ function cellText(value: ExcelJS.CellValue): string {
 const trimCells = (grid: string[][]) => grid.map((row) => row.map((cell) => cell.trim()));
 const isNumeric = (cell: string) => parseNumber(cell) !== null;
 
+const isBlank = (cell: string) => /^[-–—]*$/.test(cell); // files often write a dash for "nothing"
+
 /**
- * Finds the header by its shape: at least 4 filled cells, none of them numbers, directly above a
- * row with numbers. Everything above it (titles, the client ID) is dropped here, so later steps,
- * including Gemini, never see it.
+ * Finds the header by its shape: at least 4 filled cells, none of them numbers, with numbers below.
+ * A title row such as "Client ID, AB1234, Name, ..." can have that shape too, so of all the rows
+ * that fit, the one with the most number columns under it wins. Everything above it is dropped.
  */
 function findTable(grid: string[][]): Sheet | null {
-  const headerIndex = grid.findIndex((row, i) => {
-    const filled = row.filter(Boolean);
-    const next = grid[i + 1] ?? [];
-    return filled.length >= 4 && !filled.some(isNumeric) && next.filter(isNumeric).length >= 2;
-  });
-  if (headerIndex === -1) return null;
+  let best = { header: -1, data: -1, score: 1 };
+  grid.forEach((row, header) => {
+    const filled = row.flatMap((cell, i) => (isBlank(cell) ? [] : [i]));
+    if (filled.length < 4 || filled.some((i) => isNumeric(row[i]))) return;
 
-  const columns = grid[headerIndex].flatMap((header, i) => (header ? [i] : []));
+    const data = grid.findIndex((cells, i) => i > header && cells.filter(isNumeric).length >= 2);
+    if (data === -1) return;
+    const score = filled.filter((i) => isNumeric(grid[data][i] ?? "")).length;
+    // When two rows tie above the same numbers, the closer one is the header.
+    if (score > best.score || (score === best.score && data === best.data)) best = { header, data, score };
+  });
+  if (best.header === -1) return null;
+
+  const columns = grid[best.header].flatMap((header, i) => (header ? [i] : []));
   const pick = (row: string[]) => columns.map((i) => row[i] ?? "");
   return {
-    headers: pick(grid[headerIndex]),
-    rows: grid.slice(headerIndex + 1).map(pick).filter((row) => row.some(Boolean)),
+    headers: pick(grid[best.header]),
+    rows: grid.slice(best.header + 1).map(pick).filter((row) => row.some(Boolean)),
   };
 }

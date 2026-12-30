@@ -39,3 +39,17 @@ test("two uploads for one date: the later upload wins", async () => {
   await saveSnapshot(t.db, { asOf: "2026-12-01", fileHash: "b", holdings: [fund("2")] });
   expect((await latestSnapshot(t.db))?.fileHash).toBe("b");
 });
+
+test("correcting a fund choice for the same file and date replaces what is shown", async () => {
+  const upload = { asOf: "2026-12-01", fileHash: "a" };
+  const pause = () => new Promise((r) => setTimeout(r, 5));
+  await saveSnapshot(t.db, { ...upload, holdings: [fund("1")] });
+  await pause();
+  expect(await saveSnapshot(t.db, { ...upload, holdings: [fund("2")] })).toMatchObject({ alreadySaved: false });
+  expect((await latestSnapshot(t.db))?.holdings).toEqual([fund("2")]);
+  await pause();
+  // Going back to the first choice shows it again without storing it twice.
+  expect(await saveSnapshot(t.db, { ...upload, holdings: [fund("1")] })).toMatchObject({ alreadySaved: true });
+  expect((await latestSnapshot(t.db))?.holdings).toEqual([fund("1")]);
+  expect(await t.db.collection("snapshots").countDocuments()).toBe(2);
+});

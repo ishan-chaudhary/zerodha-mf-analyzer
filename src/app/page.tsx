@@ -80,8 +80,8 @@ function FundTable({ holdings, total }: { holdings: SnapshotHolding[]; total: nu
             </tr>
           </thead>
           <tbody>
-            {sorted.map((h) => (
-              <tr key={h.schemeCode}>
+            {sorted.map((h, i) => (
+              <tr key={`${h.schemeCode}-${i}`}>
                 <th scope="row">
                   {h.fundName}
                   <div className="text-xs font-normal text-muted">{shortCategory(h.category)}</div>

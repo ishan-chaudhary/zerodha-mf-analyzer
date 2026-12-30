@@ -10,7 +10,7 @@ export type SnapshotHolding = Holding & {
   fundHouse: string;
 };
 
-/** What you held on one date. Each upload adds one, and none is ever changed. */
+/** What you held on one date. Each upload adds one, and its holdings are never changed. */
 export type Snapshot = {
   id: string;
   /** YYYY-MM-DD */
@@ -20,7 +20,8 @@ export type Snapshot = {
   holdings: SnapshotHolding[];
 };
 
-type SnapshotDoc = Omit<Snapshot, "id">;
+// schemeCodes is part of what makes an upload unique, so correcting a wrong fund choice counts as new.
+type SnapshotDoc = Omit<Snapshot, "id"> & { schemeCodes: string };
 const DUPLICATE_KEY = 11000;
 
 export async function saveSnapshot(
@@ -28,13 +29,17 @@ export async function saveSnapshot(
   snapshot: Omit<Snapshot, "id" | "uploadedAt">,
 ): Promise<{ id: string; alreadySaved: boolean }> {
   const snapshots = db.collection<SnapshotDoc>("snapshots");
-  await snapshots.createIndex({ fileHash: 1, asOf: 1 }, { unique: true });
+  await snapshots.createIndex({ fileHash: 1, asOf: 1, schemeCodes: 1 }, { unique: true });
+  const schemeCodes = snapshot.holdings.map((h) => h.schemeCode).join(",");
+  const uploadedAt = new Date();
   try {
-    const { insertedId } = await snapshots.insertOne({ ...snapshot, uploadedAt: new Date() });
+    const { insertedId } = await snapshots.insertOne({ ...snapshot, schemeCodes, uploadedAt });
     return { id: insertedId.toHexString(), alreadySaved: false };
   } catch (error) {
     if (!(error instanceof MongoServerError) || error.code !== DUPLICATE_KEY) throw error;
-    const saved = await snapshots.findOne({ fileHash: snapshot.fileHash, asOf: snapshot.asOf });
+    // Same upload again: only note the new time, so the last one saved is the one shown.
+    const { fileHash, asOf } = snapshot;
+    const saved = await snapshots.findOneAndUpdate({ fileHash, asOf, schemeCodes }, { $set: { uploadedAt } });
     if (!saved) throw error;
     return { id: saved._id.toHexString(), alreadySaved: true };
   }
@@ -48,6 +53,6 @@ export async function latestSnapshot(db: Db): Promise<Snapshot | null> {
     .limit(1)
     .toArray();
   if (!doc) return null;
-  const { _id, ...snapshot } = doc;
-  return { id: _id.toHexString(), ...snapshot };
+  const { _id, asOf, uploadedAt, fileHash, holdings } = doc;
+  return { id: _id.toHexString(), asOf, uploadedAt, fileHash, holdings };
 }

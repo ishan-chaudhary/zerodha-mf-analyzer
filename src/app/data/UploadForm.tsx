@@ -6,11 +6,13 @@ import type { Preview } from "@/services/importHoldings";
 import { formatNumber, formatPercent, formatRupees } from "../format";
 import { Strip } from "../Strip";
 import { confirmUpload, previewUpload, type ActionResult } from "./actions";
+import { FundPicker, planLabel } from "./FundPicker";
 import { MAX_FILE_BYTES, TOO_LARGE } from "./limits";
 
 export function UploadForm({ today, lastUpload }: { today: string; lastUpload: string }) {
   const router = useRouter();
   const [preview, setPreview] = useState<Preview | null>(null);
+  const [file, setFile] = useState<File>();
   const [message, setMessage] = useState("");
   const [pending, startTransition] = useTransition();
 
@@ -28,11 +30,13 @@ export function UploadForm({ today, lastUpload }: { today: string; lastUpload: s
     });
   }
 
-  function upload(file: File | undefined) {
+  function upload(file: File | undefined, readColumnsAgain = false) {
     if (!file) return;
     if (file.size > MAX_FILE_BYTES) return setMessage(TOO_LARGE);
     const form = new FormData();
     form.set("file", file);
+    if (readColumnsAgain) form.set("readColumnsAgain", "yes");
+    setFile(file);
     run(() => previewUpload(form), setPreview);
   }
 
@@ -43,6 +47,8 @@ export function UploadForm({ today, lastUpload }: { today: string; lastUpload: s
       )}
       {preview ? (
         <PreviewPanel
+          key={JSON.stringify(preview.mapping)} // start afresh when the columns change
+          onReadAgain={() => upload(file, true)}
           preview={preview}
           today={today}
           pending={pending}
@@ -56,9 +62,15 @@ export function UploadForm({ today, lastUpload }: { today: string; lastUpload: s
                 confirmUpload({
                   asOf,
                   fileHash: preview.fileHash,
+                  headers: preview.headers,
+                  mapping: preview.mapping,
                   rows: preview.rows.map(({ holding }, i) => ({ holding, schemeCode: codes[i] })),
                 }),
-              () => router.push("/"),
+              () => {
+                // Next.js keeps this page alive in the background, so clear it before leaving.
+                setPreview(null);
+                router.push("/");
+              },
             )
           }
         />
@@ -98,21 +110,33 @@ export function UploadForm({ today, lastUpload }: { today: string; lastUpload: s
   );
 }
 
+const FIELDS = [
+  ["fundName", "fund"],
+  ["quantity", "units"],
+  ["averageCost", "average cost"],
+  ["lastPrice", "price"],
+  ["investedValue", "invested"],
+  ["currentValue", "worth"],
+] as const;
+
 type PreviewPanelProps = {
   preview: Preview;
   today: string;
   pending: boolean;
   onCancel: () => void;
+  onReadAgain: () => void;
   onConfirm: (asOf: string, schemeCodes: string[]) => void;
 };
 
-function PreviewPanel({ preview, today, pending, onCancel, onConfirm }: PreviewPanelProps) {
+function PreviewPanel({ preview, today, pending, onCancel, onReadAgain, onConfirm }: PreviewPanelProps) {
   const { rows, summary } = preview;
   const [asOf, setAsOf] = useState(today);
   const [codes, setCodes] = useState(() =>
     rows.map(({ match }) => (match.status === "matched" ? match.scheme.schemeCode : "")),
   );
   const unmatched = codes.filter((code) => !code).length;
+  const isRepeated = (code: string) => code !== "" && codes.indexOf(code) !== codes.lastIndexOf(code);
+  const repeated = rows.filter((_, i) => isRepeated(codes[i])).map(({ holding }) => holding.fundName);
 
   return (
     <>
@@ -145,24 +169,15 @@ function PreviewPanel({ preview, today, pending, onCancel, onConfirm }: PreviewP
                     {match.status === "matched" ? (
                       <>
                         {match.scheme.name}
-                        <div className="text-xs text-muted">Direct Growth, {match.scheme.isin}</div>
+                        <div className="text-xs text-muted">{planLabel(match.scheme)}, {match.scheme.isin}</div>
                       </>
-                    ) : match.candidates.length === 0 ? (
-                      <span className="text-on-review">No similar fund found</span>
                     ) : (
-                      <select
-                        aria-label={`Official fund for ${holding.fundName}`}
+                      <FundPicker
+                        fundName={holding.fundName}
+                        candidates={match.candidates}
                         value={codes[i]}
-                        onChange={(event) => setCodes(codes.map((code, j) => (j === i ? event.target.value : code)))}
-                        className="min-h-11 w-full max-w-md rounded-md border border-edge bg-ground px-3"
-                      >
-                        <option value="">Choose a fund</option>
-                        {match.candidates.map((scheme) => (
-                          <option key={scheme.schemeCode} value={scheme.schemeCode}>
-                            {scheme.name} ({scheme.isin}, price {formatNumber(scheme.nav)})
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(code) => setCodes(codes.map((old, j) => (j === i ? code : old)))}
+                      />
                     )}
                   </td>
                   <td className="num">{formatNumber(holding.quantity)}</td>
@@ -173,6 +188,20 @@ function PreviewPanel({ preview, today, pending, onCancel, onConfirm }: PreviewP
             </tbody>
           </table>
         </div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] text-muted">
+          <p>
+            Columns used:{" "}
+            {FIELDS.map(([field, label]) => `${label} from "${preview.mapping[field] ?? "none"}"`).join(", ")}
+          </p>
+          <button type="button" className="button-quiet" disabled={pending} onClick={onReadAgain}>
+            Read the columns again
+          </button>
+        </div>
+        {repeated.length > 0 && (
+          <p className="rounded-md bg-review px-4.5 py-3 text-on-review">
+            These rows use the same official fund: {repeated.join(", ")}. Save only if that is right.
+          </p>
+        )}
         <form
           className="flex flex-wrap items-end gap-3"
           onSubmit={(event) => {

@@ -51,3 +51,12 @@ test("works out the invested amount when the file has no column for it", () => {
 test("rejects a file with a header and no funds", () => {
   expect(() => toHoldings({ headers: sheet.headers, rows: [] }, goodMapping)).toThrow("no funds");
 });
+
+test("rejects a negative cost, which means a wrong column", () => {
+  const mapping = { ...goodMapping, averageCost: "Day chg.", investedValue: null };
+  expect(() => toHoldings(sheet, mapping)).toThrow("do not add up");
+});
+
+test("ignores an ISIN column that does not hold ISINs", () => {
+  expect(toHoldings(sheet, { ...goodMapping, isin: "P&L" })[0].isin).toBeNull();
+});

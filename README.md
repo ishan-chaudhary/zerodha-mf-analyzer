@@ -12,7 +12,7 @@ A private mutual fund tracker that runs on your own computer.
    - `brew services start mongodb-community`
 3. `pnpm install`
 4. Copy `.env.example` to `.env.local` and add a Gemini key from https://aistudio.google.com/apikey
-5. `pnpm dev`, then open http://localhost:3000
+5. `pnpm dev`, then open http://127.0.0.1:3000 (only this computer can reach it)
 
 ## Scripts
 

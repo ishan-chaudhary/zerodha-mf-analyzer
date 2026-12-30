@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { Holding } from "@/importers/holdings";
-import { matchFund } from "@/importers/matchFunds";
+import { matchFund, searchSchemes } from "@/importers/matchFunds";
 import { parseNavAll } from "@/sources/amfi";
 
 const schemes = parseNavAll(readFileSync("tests/fixtures/navall.txt", "utf8"));
@@ -43,4 +43,12 @@ test("an ISIN in the file wins over the name", () => {
 });
 test("an unknown ISIN asks the user", () => {
   expect(matchedCode(holding("SBI Gold Fund", 37.8677, "INF000000000"))).toBe("choose");
+});
+
+test("search finds any plan by the start of its words, Direct first", () => {
+  const codes = (query: string) => searchSchemes(query, schemes).map((s) => s.schemeCode);
+  expect(codes("parag flex")).toEqual(["122639", "153964", "122640"]);
+  expect(codes("PPFAS idcw")).toEqual(["153964"]);
+  expect(codes("nothing here")).toEqual([]);
+  expect(codes("  ")).toEqual([]);
 });

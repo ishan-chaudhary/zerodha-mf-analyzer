@@ -35,13 +35,16 @@ export function toHoldings(sheet: Sheet, mapping: ColumnMapping): Holding[] {
       ? number(mapping.investedValue)
       : Math.round(quantity * averageCost * 100) / 100;
 
-    if (!addsUp(quantity, lastPrice, currentValue) || !addsUp(quantity, averageCost, investedValue)) {
+    // Nobody holds negative units or pays a negative price, so this means a wrong column.
+    const negative = Math.min(quantity, averageCost, lastPrice) < 0;
+    if (negative || !addsUp(quantity, lastPrice, currentValue) || !addsUp(quantity, averageCost, investedValue)) {
       throw new ImportError(`The numbers for ${fundName} do not add up, so nothing was imported.`);
     }
 
+    const isin = mapping.isin ? text(mapping.isin) : "";
     return {
       fundName,
-      isin: (mapping.isin && text(mapping.isin)) || null,
+      isin: /^IN[A-Z0-9]{10}$/.test(isin) ? isin : null,
       quantity,
       averageCost,
       lastPrice,

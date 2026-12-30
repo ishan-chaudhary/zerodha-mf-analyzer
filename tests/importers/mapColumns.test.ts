@@ -1,4 +1,4 @@
-import { LoadAPIKeyError } from "ai";
+import { APICallError, LoadAPIKeyError } from "ai";
 import { mapColumns } from "@/importers/mapColumns";
 import { ImportError, readSheet, type Sheet } from "@/importers/readSheet";
 import { fixtureBytes, goodMapping, modelFailing, modelReturning } from "../helpers";
@@ -40,4 +40,24 @@ test("explains when Gemini cannot be reached", async () => {
 test("explains when the key is missing", async () => {
   const model = modelFailing(new LoadAPIKeyError({ message: "no key" }));
   await expect(mapColumns(sheet, model)).rejects.toThrow("GOOGLE_GENERATIVE_AI_API_KEY");
+});
+
+test.each(["AB1234", "ABCDE1234F", "Client ID", "PAN", "asha@example.com", "9876543210"])(
+  "refuses to send a personal detail to Gemini: %s",
+  async (detail) => {
+    const model = modelReturning(goodMapping);
+    const headers = [...sheet.headers, detail];
+    await expect(mapColumns({ headers, rows: sheet.rows }, model)).rejects.toThrow("personal details");
+    expect(model.doGenerateCalls).toHaveLength(0);
+  },
+);
+
+test("rejects an answer that overlooks the invested column", async () => {
+  const model = modelReturning({ ...goodMapping, investedValue: null });
+  await expect(mapColumns(sheet, model)).rejects.toThrow("could not work out the columns");
+});
+
+test.each([400, 401, 403])("explains when Gemini rejects the key (%i)", async (statusCode) => {
+  const error = new APICallError({ message: "no", url: "https://example.com", requestBodyValues: {}, statusCode });
+  await expect(mapColumns(sheet, modelFailing(error))).rejects.toThrow("Check GOOGLE_GENERATIVE_AI_API_KEY");
 });

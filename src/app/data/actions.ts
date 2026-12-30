@@ -4,7 +4,8 @@ import { MongoServerSelectionError } from "mongodb";
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/db/client";
 import { ImportError } from "@/importers/readSheet";
-import { confirmImport, previewImport, type ConfirmInput, type Preview } from "@/services/importHoldings";
+import { confirmImport, findSchemes, previewImport, type ConfirmInput, type Preview } from "@/services/importHoldings";
+import type { Scheme } from "@/sources/amfi";
 import { DATABASE_DOWN } from "../loadPortfolio";
 import { MAX_FILE_BYTES, TOO_LARGE } from "./limits";
 
@@ -16,8 +17,13 @@ export async function previewUpload(form: FormData): Promise<ActionResult<Previe
     if (!(file instanceof File) || file.size === 0) throw new ImportError("Choose a file with holdings in it.");
     if (file.size > MAX_FILE_BYTES) throw new ImportError(TOO_LARGE);
     const bytes = new Uint8Array(await file.arrayBuffer());
-    return previewImport({ name: file.name, bytes }, { db: await getDb() });
+    const readColumnsAgain = form.get("readColumnsAgain") === "yes";
+    return previewImport({ name: file.name, bytes }, { db: await getDb() }, { readColumnsAgain });
   });
+}
+
+export async function searchFunds(query: string): Promise<ActionResult<Scheme[]>> {
+  return run(async () => findSchemes(String(query).slice(0, 100), { db: await getDb() }));
 }
 
 export async function confirmUpload(input: ConfirmInput): Promise<ActionResult<{ alreadySaved: boolean }>> {

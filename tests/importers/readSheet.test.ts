@@ -51,3 +51,19 @@ test("rejects files with no table", async () => {
   await expect(readSheet("a.csv", new Uint8Array())).rejects.toThrow("No holdings table found in this file.");
   await expect(readSheet("a.xlsx", fixture)).rejects.toThrow("This file could not be read.");
 });
+
+test("skips a wide title row that sits above a row of numbers", async () => {
+  const csv = [
+    "Client ID,AB1234,Name,Asha Rao",
+    "Invested,5000,Current,9561",
+    HEADER.join(","),
+    "Fund A,10,5,6.5,50,65",
+  ].join("\n");
+  const sheet = await readSheet("h.csv", new TextEncoder().encode(csv));
+  expect(sheet).toEqual({ headers: HEADER, rows: [["Fund A", "10", "5", "6.5", "50", "65"]] });
+});
+
+test("a fund with only dashes is not mistaken for the header", async () => {
+  const csv = [HEADER.join(","), "Fund A,-,-,-,-,-", "Fund B,10,5,6.5,50,65"].join("\n");
+  await expect(readSheet("h.csv", new TextEncoder().encode(csv))).resolves.toMatchObject({ headers: HEADER });
+});

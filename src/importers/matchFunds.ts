@@ -4,6 +4,7 @@ import type { Holding } from "./holdings";
 export type Match = { status: "matched"; scheme: Scheme } | { status: "choose"; candidates: Scheme[] };
 
 const MAX_CANDIDATES = 5;
+const MAX_SEARCH_RESULTS = 30;
 
 /**
  * Finds the official AMFI plan for a holding. Zerodha's file has only a fund name and a price, and
@@ -32,6 +33,23 @@ export function matchFund(holding: Holding, schemes: Scheme[]): Match {
 
   if (sameName.length > 0) return { status: "choose", candidates: sameName.slice(0, MAX_CANDIDATES) };
   return { status: "choose", candidates: closestNames(wanted, options) };
+}
+
+/**
+ * Finds plans of any kind by words from their name, fund house, plan or option, for funds that
+ * matchFund could not place. "parag flex" finds Parag Parikh Flexi Cap Fund.
+ */
+export function searchSchemes(query: string, schemes: Scheme[]): Scheme[] {
+  const wanted = words(query);
+  if (wanted.length === 0) return [];
+  const isDirect = (s: Scheme) => Number(s.plan === "direct");
+  return schemes
+    .filter((s) => {
+      const text = words(`${s.name} ${s.fundHouse} ${s.plan} ${s.option}`);
+      return wanted.every((word) => text.some((other) => other.startsWith(word)));
+    })
+    .sort((a, b) => isDirect(b) - isDirect(a))
+    .slice(0, MAX_SEARCH_RESULTS);
 }
 
 const words = (name: string) => name.toLowerCase().match(/[a-z0-9]+/g) ?? [];
