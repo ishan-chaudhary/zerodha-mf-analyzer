@@ -1,69 +1,116 @@
-import Image from "next/image";
+import Link from "next/link";
+import { connection } from "next/server";
+import { Suspense } from "react";
+import { summarise } from "@/analytics/portfolio";
+import type { SnapshotHolding } from "@/db/snapshots";
+import { formatDate, formatNumber, formatPercent, formatRupees } from "./format";
+import { loadPortfolio } from "./loadPortfolio";
+import { Strip } from "./Strip";
 
-export default function Home() {
+export default function PortfolioPage() {
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+    <>
+      <h1 className="text-xl font-semibold">Portfolio</h1>
+      <Suspense fallback={<p className="text-muted">Loading your funds</p>}>
+        <Portfolio />
+      </Suspense>
+    </>
   );
 }
+
+async function Portfolio() {
+  await connection(); // read the database on each visit, never at build time
+  const { snapshot, problem } = await loadPortfolio();
+
+  if (problem || !snapshot) {
+    return (
+      <section className="panel flex flex-col items-start gap-3">
+        {problem ? (
+          <p role="alert">{problem}</p>
+        ) : (
+          <>
+            <h2 className="text-base font-semibold">No holdings yet</h2>
+            <p className="text-muted">Upload your Zerodha holdings file to see your funds here.</p>
+            <Link href="/data" className="button-main">
+              Upload holdings
+            </Link>
+          </>
+        )}
+      </section>
+    );
+  }
+
+  const total = summarise(snapshot.holdings);
+  return (
+    <>
+      <p className="-mt-3 text-muted">As of {formatDate(snapshot.asOf)}</p>
+      <Strip
+        items={[
+          { label: "Worth now", value: formatRupees(total.current) },
+          { label: "Invested", value: formatRupees(total.invested) },
+          { label: "Gain", value: formatRupees(total.gain) },
+          { label: "Gain %", value: formatPercent(total.gainPercent) },
+        ]}
+      />
+      <FundTable holdings={snapshot.holdings} total={total.current} />
+    </>
+  );
+}
+
+function FundTable({ holdings, total }: { holdings: SnapshotHolding[]; total: number }) {
+  const sorted = [...holdings].sort((a, b) => b.currentValue - a.currentValue);
+  const share = (h: SnapshotHolding) => (total > 0 ? (h.currentValue / total) * 100 : 0);
+  const largest = Math.max(...sorted.map(share), 1);
+
+  return (
+    <section className="panel flex flex-col gap-2">
+      <h2 className="text-[15px] font-semibold">Funds</h2>
+      <div className="overflow-x-auto">
+        <table className="data-table min-w-[960px]">
+          <thead>
+            <tr>
+              <th scope="col">Fund</th>
+              <th scope="col" className="num">Units</th>
+              <th scope="col" className="num">Average cost</th>
+              <th scope="col" className="num">Price</th>
+              <th scope="col" className="num">Invested</th>
+              <th scope="col" className="num">Worth</th>
+              <th scope="col" className="num">Share</th>
+              <th scope="col" className="num">Gain</th>
+            </tr>
+          </thead>
+          <tbody>
+            {sorted.map((h) => (
+              <tr key={h.schemeCode}>
+                <th scope="row">
+                  {h.fundName}
+                  <div className="text-xs font-normal text-muted">{shortCategory(h.category)}</div>
+                </th>
+                <td className="num">{formatNumber(h.quantity)}</td>
+                <td className="num">{formatNumber(h.averageCost)}</td>
+                <td className="num">{formatNumber(h.lastPrice)}</td>
+                <td className="num">{formatRupees(h.investedValue)}</td>
+                <td className="num">{formatRupees(h.currentValue)}</td>
+                <td className="num">
+                  <div className="flex items-center justify-end gap-2">
+                    {share(h).toFixed(1)}%
+                    <span aria-hidden className="h-1.5 w-15 rounded-full bg-track">
+                      <span
+                        className="block h-full rounded-full bg-chart"
+                        style={{ width: `${(share(h) / largest) * 100}%` }}
+                      />
+                    </span>
+                  </div>
+                </td>
+                <td className="num">{formatPercent(summarise([h]).gainPercent)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+/** "Equity Scheme - Flexi Cap Fund" -> "Flexi Cap Fund" */
+const shortCategory = (category: string) => category.replace(/^[^-]*scheme[^-]*-\s*/i, "");
