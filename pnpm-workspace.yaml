@@ -1,0 +1,7 @@
+allowBuilds:
+  mongodb-memory-server: false
+  sharp: false
+  unrs-resolver: false
+permissions:
+  ai:
+    skills: false
