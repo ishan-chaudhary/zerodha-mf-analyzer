@@ -1,0 +1,40 @@
+"use server";
+
+import { MongoServerSelectionError } from "mongodb";
+import { revalidatePath } from "next/cache";
+import { getDb } from "@/db/client";
+import { ImportError } from "@/importers/readSheet";
+import { confirmImport, previewImport, type ConfirmInput, type Preview } from "@/services/importHoldings";
+import { DATABASE_DOWN } from "../loadPortfolio";
+import { MAX_FILE_BYTES, TOO_LARGE } from "./limits";
+
+export type ActionResult<T> = { ok: true; data: T } | { ok: false; message: string };
+
+export async function previewUpload(form: FormData): Promise<ActionResult<Preview>> {
+  return run(async () => {
+    const file = form.get("file");
+    if (!(file instanceof File) || file.size === 0) throw new ImportError("Choose a file with holdings in it.");
+    if (file.size > MAX_FILE_BYTES) throw new ImportError(TOO_LARGE);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    return previewImport({ name: file.name, bytes }, { db: await getDb() });
+  });
+}
+
+export async function confirmUpload(input: ConfirmInput): Promise<ActionResult<{ alreadySaved: boolean }>> {
+  return run(async () => {
+    const { alreadySaved } = await confirmImport(input, { db: await getDb() });
+    revalidatePath("/", "layout");
+    return { alreadySaved };
+  });
+}
+
+async function run<T>(work: () => Promise<T>): Promise<ActionResult<T>> {
+  try {
+    return { ok: true, data: await work() };
+  } catch (error) {
+    if (error instanceof ImportError) return { ok: false, message: error.message };
+    if (error instanceof MongoServerSelectionError) return { ok: false, message: DATABASE_DOWN };
+    console.error("Upload failed:", error);
+    return { ok: false, message: "Something went wrong. Nothing was saved." };
+  }
+}

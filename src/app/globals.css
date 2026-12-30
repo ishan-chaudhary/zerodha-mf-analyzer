@@ -1,26 +1,75 @@
 @import "tailwindcss";
 
+/* Look B. The only place colours are defined: use them as bg-panel, text-muted, border-line. */
+@theme {
+  --color-*: initial;
+  --color-ground: #0f1316;
+  --color-panel: #171c20;
+  --color-raised: #253038;
+  --color-line: #2b343a;
+  --color-edge: #6b7a85;
+  --color-ink: #e8edf0;
+  --color-muted: #a3b0b9;
+  --color-link: #6ccbdc;
+  --color-chart: #35a7bc;
+  --color-track: #243a40;
+  --color-action: #7fdceb;
+  --color-on-action: #0b2228;
+  --color-keep: #17352b;
+  --color-on-keep: #86ddb5;
+  --color-review: #45260f;
+  --color-on-review: #ffb585;
+
+  --font-sans: var(--font-plex-sans), system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), monospace;
+}
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  color-scheme: dark;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  @apply bg-ground font-sans text-sm text-ink;
+}
+
+:focus-visible {
+  @apply outline-2 outline-offset-2 outline-action;
+}
+
+@utility panel {
+  @apply rounded-md border border-line bg-panel p-4.5;
+}
+
+@utility button {
+  @apply inline-flex min-h-11 cursor-pointer items-center justify-center rounded-md px-4.5 font-semibold disabled:cursor-not-allowed disabled:opacity-50;
+}
+
+@utility button-main {
+  @apply button bg-action text-on-action;
+}
+
+@utility button-quiet {
+  @apply button border border-edge text-ink;
+}
+
+/* Compact data tables. Add `num` to the cells of number columns. */
+@utility data-table {
+  @apply w-full border-separate border-spacing-0 text-left;
+
+  & th,
+  & td {
+    @apply border-b border-line px-2.5 py-2;
+  }
+  & thead th {
+    @apply text-xs font-medium whitespace-nowrap text-muted;
+  }
+  & tbody th {
+    @apply font-semibold;
+  }
+  & tbody tr:last-child > * {
+    @apply border-b-0;
+  }
+  & .num {
+    @apply text-right tabular-nums;
+  }
 }
