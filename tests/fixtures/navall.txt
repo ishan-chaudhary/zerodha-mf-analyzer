@@ -1,0 +1,29 @@
+Scheme Code;ISIN Div Payout/ ISIN Growth;ISIN Div Reinvestment;Scheme Name;Plan;Option;Net Asset Value;Date
+ 
+Open Ended Schemes(Children's Fund - Childrens' Fund)
+ 
+Axis Mutual Fund
+ 
+135762;INF846K01WO1;-;Axis Children's Fund;Direct Plan;Growth Option;31.3614;29-Dec-2026
+135764;INF846K01WR4;-;Axis Children's Fund;Direct Plan;Growth Option;31.9612;29-Dec-2026
+ 
+Open Ended Schemes(Equity Scheme - Flexi Cap Fund)
+ 
+PPFAS Mutual Fund
+ 
+122639;INF879O01027;-;Parag Parikh Flexi Cap Fund;Direct Plan;Growth;95.6164;29-Dec-2026
+153964;-;INF879O01308;Parag Parikh Flexi Cap Fund;Direct Plan;Monthly IDCW Payout;95.6164;29-Dec-2026
+122640;INF879O01019;-;Parag Parikh Flexi Cap Fund;Regular Plan;Growth;86.9504;29-Dec-2026
+ 
+Open Ended Schemes(Equity Scheme - ELSS)
+ 
+Tata Mutual Fund
+ 
+132756;INF277K01I86;-;Tata ELSS - Tax Saver Fund;Direct Plan;Growth Option;54.7833;29-Dec-2026
+ 
+Open Ended Schemes(Other Scheme - FoF Domestic)
+ 
+SBI Mutual Fund
+ 
+119788;INF200K01RP8;-;SBI GOLD FUND;Direct Plan;Growth;37.8677;29-Dec-2026
+999999;INF200K01XX1;-;SBI Closed Fund;Direct Plan;Growth;N.A.;29-Dec-2020
