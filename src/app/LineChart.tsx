@@ -39,10 +39,18 @@ export function LineChart({ dates, series, exact = false }: Props) {
   }
 
   function step(event: KeyboardEvent) {
-    const move = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
-    if (!move) return;
+    const from = active ?? last;
+    const keys: Record<string, number> = {
+      ArrowLeft: from - 1,
+      ArrowRight: from + 1,
+      PageUp: from - 20, // about a month
+      PageDown: from + 20,
+      Home: 0,
+      End: last,
+    };
+    if (!(event.key in keys)) return;
     event.preventDefault();
-    setActive(Math.min(last, Math.max(0, (active ?? last) + move)));
+    setActive(Math.min(last, Math.max(0, keys[event.key])));
   }
 
   const describe = (i: number) =>
@@ -65,9 +73,14 @@ export function LineChart({ dates, series, exact = false }: Props) {
       <div className="flex gap-2.5">
         <div className="min-w-0 flex-1">
           <div
-            role="img"
+            // To a screen reader the chart is a slider along its days: arrow keys move, and it reads out the day.
+            role="slider"
             tabIndex={0}
-            aria-label={`Line chart. ${describe(0)}. ${describe(last)}. Use the left and right arrow keys to read each day.`}
+            aria-label={`Line chart of ${series.map((s) => s.name).join(" and ")}, by day`}
+            aria-valuemin={0}
+            aria-valuemax={last}
+            aria-valuenow={active ?? last}
+            aria-valuetext={describe(active ?? last)}
             className="relative touch-pan-y"
             onPointerMove={follow}
             onPointerLeave={() => setActive(null)}
@@ -106,7 +119,6 @@ export function LineChart({ dates, series, exact = false }: Props) {
                 </div>
               </>
             )}
-            <span aria-live="polite" className="sr-only">{active !== null && describe(active)}</span>
           </div>
           <div aria-hidden className="relative mt-2 h-4.5 text-xs text-muted">
             {dateTicks(dates[0], dates[last]).map(({ label, position }, i, all) => (

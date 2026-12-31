@@ -7,6 +7,7 @@ import { yearsBefore } from "@/analytics/returns";
 import { formatDate, formatNumber, formatPercent, formatRupees, shortCategory } from "../../format";
 import { LineChart } from "../../LineChart";
 import { loadPortfolio } from "../../loadPortfolio";
+import { RefreshNotice } from "../../RefreshNotice";
 import { Strip } from "../../Strip";
 
 export default function FundPage({ params }: PageProps<"/funds/[code]">) {
@@ -28,7 +29,7 @@ async function Fund({ params }: { params: Promise<{ code: string }> }) {
   const held = portfolio?.holdings.filter((h) => h.schemeCode === code) ?? [];
   if (!portfolio || held.length === 0) return <p className="panel">This fund is not in your latest upload.</p>;
 
-  const [{ fundName, category, fundHouse, lastPrice, priceDate }] = held;
+  const [{ fundName, category, fundHouse, lastPrice, priceDate, fromFile }] = held;
   const units = held.reduce((sum, h) => sum + h.quantity, 0);
   const total = summarise(held);
   const data = portfolio.funds.get(code);
@@ -36,6 +37,8 @@ async function Fund({ params }: { params: Promise<{ code: string }> }) {
   const prices = data?.prices ?? [];
   const recent = prices.filter((price) => price.date >= yearsBefore(prices[prices.length - 1].date, 5));
   const details = data?.details;
+
+  const cost = details?.expenseRatioDate;
 
   return (
     <>
@@ -49,19 +52,26 @@ async function Fund({ params }: { params: Promise<{ code: string }> }) {
           { label: "Invested", value: formatRupees(total.invested) },
           { label: "Your gain", value: formatPercent(total.gainPercent) },
           { label: "Units", value: formatNumber(units) },
-          { label: "Average cost", value: `₹${formatNumber(total.invested / units)}` },
-          { label: `Price, ${formatDate(priceDate)}`, value: `₹${formatNumber(lastPrice)}` },
+          { label: "Average cost", value: units > 0 ? `₹${formatNumber(total.invested / units)}` : "n/a" },
+          { label: fromFile ? "Price in your file" : `Price, ${formatDate(priceDate)}`, value: `₹${formatNumber(lastPrice)}` },
         ]}
       />
-      {data?.isGrowth === false && (
+      <RefreshNotice lastRefresh={portfolio.lastRefresh} />
+      {data && !data.isGrowth && (
         <p className="panel text-muted">
-          This plan pays out dividends, so its price drops at each payout. Returns worked out from the price would be wrong, so they are not shown.
+          {data.paysOut
+            ? "This plan pays out dividends, so its price drops at each payout. Returns worked out from the price would be wrong, so they are not shown."
+            : "AMFI's list doesn't say whether this plan pays out dividends. If it does, returns worked out from the price would be wrong, so they are not shown."}
         </p>
       )}
       <div className="flex flex-wrap gap-3.5">
         <Facts
           title="Fund return per year"
-          note="How the fund did, whenever you bought it. n/a means it is too new or has no price history yet."
+          note={
+            stats.upTo
+              ? `Up to ${formatDate(stats.upTo)}. How the fund did, whenever you bought it. n/a means it is too new.`
+              : "How the fund did, whenever you bought it."
+          }
           rows={[
             ["1 year", formatPercent(stats.year1)],
             ["3 years", formatPercent(stats.year3)],
@@ -69,8 +79,8 @@ async function Fund({ params }: { params: Promise<{ code: string }> }) {
           ]}
         />
         <Facts
-          title="Risk, last 3 years"
-          note="Volatility is how much the price swings in a typical year. Largest fall is the worst drop from a high point."
+          title="Risk"
+          note={`${stats.from && stats.upTo ? `${formatDate(stats.from)} to ${formatDate(stats.upTo)}. ` : ""}Volatility is how much the price swings in a typical year. Largest fall is the worst drop from a high point.`}
           rows={[
             ["Volatility", stats.volatility === null ? "n/a" : `${stats.volatility.toFixed(2)}%`],
             ["Largest fall", formatPercent(stats.largestFall)],
@@ -78,7 +88,7 @@ async function Fund({ params }: { params: Promise<{ code: string }> }) {
         />
         <Facts
           title="Cost and size"
-          note={details?.expenseRatioDate ? `As of ${formatDate(details.expenseRatioDate)}.` : ""}
+          note={cost ? `Cost as of ${formatDate(cost)}.` : ""}
           rows={[
             ["Yearly cost", details?.expenseRatio ? `${details.expenseRatio.toFixed(2)}%` : "n/a"],
             ["Fund size", details?.sizeCrore ? `${formatRupees(details.sizeCrore)} crore` : "n/a"],
@@ -86,7 +96,7 @@ async function Fund({ params }: { params: Promise<{ code: string }> }) {
         />
       </div>
       <section className="panel flex flex-col gap-3">
-        <h2 className="text-[15px] font-semibold">Price of one unit, last 5 years</h2>
+        <h2 className="text-[15px] font-semibold">Price of one unit{recent.length > 1 && ` since ${formatDate(recent[0].date)}`}</h2>
         {recent.length > 1 ? (
           <LineChart exact dates={recent.map((p) => p.date)} series={[{ name: "Price", values: recent.map((p) => p.nav) }]} />
         ) : (

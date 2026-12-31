@@ -1,3 +1,5 @@
+import { get, type SourceOptions } from "./http";
+
 /** One plan of a mutual fund. A fund usually has several: Direct or Regular, Growth or IDCW. */
 export type Scheme = {
   schemeCode: string;
@@ -6,6 +8,8 @@ export type Scheme = {
   plan: "direct" | "regular" | "other";
   option: string;
   isGrowth: boolean;
+  /** Pays out dividends (IDCW). When this and isGrowth are both false, AMFI does not say. */
+  paysOut: boolean;
   category: string;
   fundHouse: string;
   nav: number;
@@ -13,16 +17,19 @@ export type Scheme = {
   navDate: string;
 };
 
+const PAYS_OUT = /idcw|dividend|payout|reinvest/i;
 const NAV_ALL_URL = "https://portal.amfiindia.com/spages/NAVAll.txt";
 
 /** Downloads AMFI's public list of every mutual fund plan in India with its latest price. */
-export async function fetchSchemes(fetcher: typeof fetch = fetch): Promise<Scheme[]> {
-  const response = await fetcher(NAV_ALL_URL, { signal: AbortSignal.timeout(30_000), cache: "no-store" });
-  if (!response.ok) throw new Error(`AMFI replied with status ${response.status}`);
-
-  const schemes = parseNavAll(await response.text());
-  // The real list has about 14,000 plans. Far fewer means an error page or a cut-off download.
-  if (schemes.length < 1000) throw new Error(`AMFI sent only ${schemes.length} funds`);
+export async function fetchSchemes(options?: SourceOptions): Promise<Scheme[]> {
+  const read = async (response: Response) => {
+    const schemes = parseNavAll(await response.text());
+    // The real list has about 14,000 plans. Far fewer means an error page or a cut-off download.
+    if (schemes.length < 1000) throw new Error(`AMFI sent only ${schemes.length} funds`);
+    return schemes;
+  };
+  const schemes = await get(NAV_ALL_URL, read, { ...options, site: "AMFI", tries: 2, timeoutMs: 30_000 });
+  if (!schemes) throw new Error("AMFI's fund list has moved");
   return schemes;
 }
 
@@ -59,7 +66,8 @@ export function parseNavAll(text: string): Scheme[] {
       name,
       plan: /direct/i.test(plan) ? "direct" : /regular/i.test(plan) ? "regular" : "other",
       option,
-      isGrowth: /growth/i.test(option),
+      isGrowth: /growth|cumulative/i.test(option) && !PAYS_OUT.test(option),
+      paysOut: PAYS_OUT.test(option),
       category,
       fundHouse,
       nav,

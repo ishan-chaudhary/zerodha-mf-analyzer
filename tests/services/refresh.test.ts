@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
 import { getFundData, latestRefresh } from "@/db/fundData";
+import { saveSchemes } from "@/db/schemes";
 import { saveSnapshot, type SnapshotHolding } from "@/db/snapshots";
 import { refresh, type RefreshDeps } from "@/services/refresh";
 import { parseNavAll } from "@/sources/amfi";
+import { SiteDownError } from "@/sources/http";
 import { setupTestDb } from "../testDb";
 
 const t = setupTestDb();
@@ -75,4 +77,29 @@ test("sold funds still get prices, for the growth chart, but no details", async 
   await refresh(deps({ loadPrices, loadDetails }));
   expect(loadPrices).toHaveBeenCalledTimes(2);
   expect(loadDetails).toHaveBeenCalledTimes(1);
+});
+
+test("a missing cost keeps the old cost and its date, and still updates the size", async () => {
+  await refresh(deps());
+  await refresh(deps({ loadDetails: async () => ({ expenseRatio: null, expenseRatioDate: null, sizeCrore: 200 }) }));
+  expect((await getFundData(t.db, [FLEXI])).get(FLEXI)?.details).toEqual({ ...details, sizeCrore: 200 });
+});
+
+test("stops asking a site that is down after two funds", async () => {
+  const codes = ["1", "2", "3", "4", "5"];
+  await saveSnapshot(t.db, { asOf: "2026-12-26", fileHash: "c", holdings: codes.map(fund) });
+  const loadPrices = vi.fn(async () => {
+    throw new SiteDownError("api.mfapi.in did not answer");
+  });
+  const run = await refresh(deps({ loadPrices }));
+  expect(loadPrices).toHaveBeenCalledTimes(2);
+  expect(run.problems).toEqual([
+    { source: "Price history", fund: null, message: "api.mfapi.in did not answer, so 7 funds were not updated" },
+  ]);
+});
+
+test("when AMFI fails, the list saved at upload still says which plans are Growth", async () => {
+  await saveSchemes(t.db, schemes);
+  await refresh(deps({ loadSchemes: down }));
+  expect((await getFundData(t.db, [FLEXI])).get(FLEXI)).toMatchObject({ isGrowth: true, paysOut: false });
 });

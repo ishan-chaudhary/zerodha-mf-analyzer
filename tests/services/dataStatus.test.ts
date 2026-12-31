@@ -24,6 +24,10 @@ test("a failed source says so", () => {
   const problems = [{ source: "Price history", fund: "A", message: "down" }];
   expect(status(["1"], new Map([["1", full]]), run(problems), now)).toEqual(["Up to date", "Last refresh failed for 1", "Up to date"]);
 });
+test("a source that failed for every fund says just that", () => {
+  const problems = [{ source: "Price history", fund: null, message: "down" }];
+  expect(status(["1"], new Map([["1", full]]), run(problems), now)[1]).toBe("Last refresh failed");
+});
 test("says when a refresh is due or has never run", () => {
   expect(status(["1"], new Map([["1", full]]), run([], "2026-12-20"), now)[0]).toBe("Refresh due");
   expect(status(["1"], new Map(), null, now)).toEqual(Array(3).fill("Not refreshed yet"));

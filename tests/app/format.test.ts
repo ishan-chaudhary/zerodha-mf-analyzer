@@ -1,4 +1,4 @@
-import { formatDate, formatNumber, formatPercent, formatRupees } from "@/app/format";
+import { formatDate, formatNumber, formatPercent, formatRupees, priceSource } from "@/app/format";
 
 test("rupees use Indian grouping", () => {
   expect(formatRupees(1435154.58)).toBe("₹14,35,155");
@@ -17,4 +17,11 @@ test("units and prices keep up to 4 decimals", () => {
 });
 test("dates read naturally", () => {
   expect(formatDate("2026-12-29")).toBe("29 Dec 2026");
+});
+test("says where prices come from", () => {
+  const known = { priceDate: "2026-12-30", fromFile: false };
+  const file = { priceDate: "2026-12-31", fromFile: true };
+  expect(priceSource([known, { ...known, priceDate: "2026-12-29" }])).toBe("29 Dec 2026");
+  expect(priceSource([file])).toBe("your file of 31 Dec 2026");
+  expect(priceSource([known, file])).toBe("30 Dec 2026 and your file of 31 Dec 2026");
 });

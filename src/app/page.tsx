@@ -5,9 +5,10 @@ import { fundStats } from "@/analytics/fundStats";
 import { summarise } from "@/analytics/portfolio";
 import type { FundData } from "@/db/fundData";
 import type { SnapshotHolding } from "@/db/snapshots";
-import { formatDate, formatGain, formatPercent, formatRupees, shortCategory } from "./format";
+import { formatDate, formatGain, formatPercent, formatRupees, priceSource, shortCategory } from "./format";
 import { LineChart } from "./LineChart";
 import { loadPortfolio } from "./loadPortfolio";
+import { RefreshNotice } from "./RefreshNotice";
 import { Strip } from "./Strip";
 
 export default function PortfolioPage() {
@@ -43,11 +44,11 @@ async function Portfolio() {
     );
   }
 
-  const { holdings, points, funds, pricesFrom, lastRefresh } = portfolio;
+  const { holdings, points, funds, lastRefresh } = portfolio;
   const total = summarise(holdings);
   return (
     <>
-      <p className="-mt-3 text-muted">Prices from {formatDate(pricesFrom)}</p>
+      <p className="-mt-3 text-muted">Prices from {priceSource(holdings)}</p>
       <Strip
         items={[
           { label: "Worth now", value: formatRupees(total.current) },
@@ -56,11 +57,7 @@ async function Portfolio() {
           { label: "Gain %", value: formatPercent(total.gainPercent) },
         ]}
       />
-      {!lastRefresh && (
-        <p className="panel">
-          Returns and growth need public price data. <Link href="/data" className="text-link underline">Refresh it on the Data page</Link>.
-        </p>
-      )}
+      <RefreshNotice lastRefresh={lastRefresh} />
       <section className="panel flex flex-col gap-3">
         <h2 className="text-[15px] font-semibold">Growth</h2>
         {points.length > 1 ? (
@@ -88,6 +85,7 @@ function FundTable({ holdings, total, funds }: FundTableProps) {
   const sorted = [...holdings].sort((a, b) => b.currentValue - a.currentValue);
   const share = (h: SnapshotHolding) => (total > 0 ? (h.currentValue / total) * 100 : 0);
   const largest = Math.max(...sorted.map(share), 1);
+  const upTo = sorted.flatMap((h) => fundStats(funds.get(h.schemeCode)).upTo ?? []).sort()[0];
 
   return (
     <section className="panel flex flex-col gap-2">
@@ -139,7 +137,7 @@ function FundTable({ holdings, total, funds }: FundTableProps) {
         </table>
       </div>
       <p className="text-[13px] text-muted">
-        3 and 5 years are the fund&apos;s own return per year, not yours. n/a means the fund is too new or has no price history yet.
+        3 and 5 years are the fund&apos;s own return per year, not yours{upTo && `, up to ${formatDate(upTo)}`}. Click a fund to see why a return is n/a.
       </p>
     </section>
   );

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { formatDate } from "./format";
+import { priceSource } from "./format";
 import { loadPortfolio } from "./loadPortfolio";
 import { SideMenu } from "./SideMenu";
 import "./globals.css";
@@ -36,7 +36,7 @@ async function PriceDate() {
   if (!portfolio) return null;
   return (
     <p className="px-3.5 text-[13px] text-muted max-md:ml-auto md:mt-auto">
-      Prices: {formatDate(portfolio.pricesFrom)}
+      Prices: {priceSource(portfolio.holdings)}
     </p>
   );
 }

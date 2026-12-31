@@ -26,7 +26,7 @@ export const loadPortfolio = cache(async () => {
     return {
       portfolio: {
         uploadedAsOf: latest.asOf,
-        ...valueHoldings(latest, prices),
+        holdings: valueHoldings(latest, prices),
         points: growth(uploads, prices),
         funds,
         lastRefresh,

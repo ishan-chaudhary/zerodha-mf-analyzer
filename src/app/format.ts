@@ -16,5 +16,15 @@ export function formatPercent(n: number | null): string {
 /** For chart axes: 1200000 is "₹12L". */
 export const formatShortRupees = (n: number) => `₹${shortNumber.format(n)}`;
 
+/** Where the prices of some holdings come from: "30 Dec 2026", or the file when its date is unknown. */
+export function priceSource(holdings: { priceDate: string; fromFile: boolean }[]): string {
+  const oldest = (list: typeof holdings) => list.map((h) => h.priceDate).sort()[0];
+  const fromFile = holdings.filter((h) => h.fromFile);
+  const published = holdings.filter((h) => !h.fromFile);
+  const file = `your file of ${formatDate(oldest(fromFile) ?? holdings[0].priceDate)}`;
+  if (published.length === 0) return file;
+  return formatDate(oldest(published)) + (fromFile.length > 0 ? ` and ${file}` : "");
+}
+
 /** "Equity Scheme - Flexi Cap Fund" -> "Flexi Cap Fund" */
 export const shortCategory = (category: string) => category.replace(/^[^-]*scheme[^-]*-\s*/i, "");

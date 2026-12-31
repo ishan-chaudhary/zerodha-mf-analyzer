@@ -22,10 +22,12 @@ export async function fetchFundDetails(isin: string, options?: SourceOptions): P
   const read = (body: unknown): FundDetails => {
     const fund = fundSchema.parse(Array.isArray(body) ? body[0] : body);
     if (fund.ISIN !== isin) throw new Error("mf.captnemo.in sent details of another fund");
+    const expenseRatio = positive(fund.expense_ratio);
     const size = positive(fund.aum); // in millions of rupees; 1 crore is 10 million
+    if (!expenseRatio && !size) throw new Error("mf.captnemo.in sent no cost or size");
     return {
-      expenseRatio: positive(fund.expense_ratio),
-      expenseRatioDate: realDate(fund.expense_ratio_date ?? ""),
+      expenseRatio,
+      expenseRatioDate: expenseRatio ? realDate(fund.expense_ratio_date ?? "") : null,
       sizeCrore: size && size / 10,
     };
   };

@@ -1,12 +1,12 @@
 import "server-only";
 import type { Db } from "mongodb";
 import type { Price } from "@/analytics/returns";
-import { addPrices, saveRefresh, updateFund, type RefreshRun } from "@/db/fundData";
-import { saveSchemes } from "@/db/schemes";
+import { addPrices, getFundData, saveRefresh, updateFund, type RefreshRun } from "@/db/fundData";
+import { savedSchemes, saveSchemes } from "@/db/schemes";
 import { allSnapshots, type SnapshotHolding } from "@/db/snapshots";
 import { fetchSchemes, type Scheme } from "@/sources/amfi";
 import { fetchFundDetails, type FundDetails } from "@/sources/fundDetails";
-import { sleep } from "@/sources/http";
+import { SiteDownError, sleep } from "@/sources/http";
 import { fetchPriceHistory } from "@/sources/priceHistory";
 
 export type RefreshDeps = {
@@ -25,9 +25,9 @@ const PAUSE_MS = 300; // between requests to the same site, to go easy on free s
  */
 export async function refresh({
   db,
-  loadSchemes = fetchSchemes,
-  loadPrices = fetchPriceHistory,
-  loadDetails = fetchFundDetails,
+  loadSchemes = () => fetchSchemes(),
+  loadPrices = (schemeCode) => fetchPriceHistory(schemeCode),
+  loadDetails = (isin) => fetchFundDetails(isin),
   wait = sleep,
 }: RefreshDeps): Promise<RefreshRun> {
   const uploads = await allSnapshots(db);
@@ -36,33 +36,51 @@ export async function refresh({
   const heldNow = uniqueFunds(uploads.at(-1)?.holdings ?? []);
   const problems: RefreshRun["problems"] = [];
 
-  async function attempt(source: string, fund: string | null, work: () => Promise<void>) {
-    try {
-      await work();
-    } catch (error) {
-      console.error(`${source}${fund ? ` for ${fund}` : ""} failed:`, error);
-      problems.push({ source, fund, message: error instanceof Error ? error.message : String(error) });
-    }
+  function report(source: string, fund: string | null, error: unknown, note = "") {
+    console.error(`${source}${fund ? ` for ${fund}` : ""} failed:`, error);
+    const message = error instanceof Error ? error.message : String(error);
+    problems.push({ source, fund, message: message + note });
   }
 
+  /** Runs `work` for each fund in turn. Gives up when the site is down for two funds in a row. */
   async function forEachFund(source: string, funds: SnapshotHolding[], work: (fund: SnapshotHolding) => Promise<void>) {
+    let down: { fund: string; error: unknown } | null = null;
     for (const [i, fund] of funds.entries()) {
       if (i > 0) await wait(PAUSE_MS);
-      await attempt(source, fund.fundName, () => work(fund));
+      try {
+        await work(fund);
+      } catch (error) {
+        if (down && error instanceof SiteDownError) {
+          return report(source, null, error, `, so ${funds.length - i + 1} funds were not updated`);
+        }
+        if (error instanceof SiteDownError) {
+          down = { fund: fund.fundName, error };
+          continue;
+        }
+        report(source, fund.fundName, error);
+      }
+      if (down) report(source, down.fund, down.error); // the site is back, so it was only that fund
+      down = null;
     }
+    if (down) report(source, down.fund, down.error);
   }
 
-  await attempt("Fund list and prices", null, async () => {
-    const schemes = await loadSchemes();
-    await saveSchemes(db, schemes);
-    const byCode = new Map(schemes.map((scheme) => [scheme.schemeCode, scheme]));
-    for (const { schemeCode } of everHeld) {
-      const scheme = byCode.get(schemeCode);
-      if (!scheme) continue;
-      await addPrices(db, schemeCode, [{ date: scheme.navDate, nav: scheme.nav }]);
-      await updateFund(db, schemeCode, { isGrowth: scheme.isGrowth });
-    }
-  });
+  const schemes = await loadSchemes()
+    .then(async (list) => {
+      await saveSchemes(db, list);
+      return list;
+    })
+    .catch((error) => {
+      report("Fund list and prices", null, error);
+      return savedSchemes(db); // older, but every price in it has its date
+    });
+  const byCode = new Map(schemes.map((scheme) => [scheme.schemeCode, scheme]));
+  for (const { schemeCode } of everHeld) {
+    const scheme = byCode.get(schemeCode);
+    if (!scheme) continue;
+    await addPrices(db, schemeCode, [{ date: scheme.navDate, nav: scheme.nav }]);
+    await updateFund(db, schemeCode, { isGrowth: scheme.isGrowth, paysOut: scheme.paysOut });
+  }
 
   // Two different sites, so these can run side by side.
   await Promise.all([
@@ -72,8 +90,17 @@ export async function refresh({
       await updateFund(db, schemeCode, { historyTo: prices.at(-1)?.date });
     }),
     forEachFund("Costs and size", heldNow, async ({ schemeCode, isin }) => {
-      const details = await loadDetails(isin);
-      if (details) await updateFund(db, schemeCode, { details });
+      const found = await loadDetails(isin);
+      if (!found) return;
+      const saved = (await getFundData(db, [schemeCode])).get(schemeCode)?.details;
+      const cost = found.expenseRatio ? found : (saved ?? found); // the cost and its date stay together
+      await updateFund(db, schemeCode, {
+        details: {
+          expenseRatio: cost.expenseRatio,
+          expenseRatioDate: cost.expenseRatioDate,
+          sizeCrore: found.sizeCrore ?? saved?.sizeCrore ?? null,
+        },
+      });
     }),
   ]);
 

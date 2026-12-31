@@ -9,7 +9,7 @@ type SchemeListDoc = { _id: "amfi"; fetchedAt: Date; schemes: Scheme[] };
 /** AMFI's fund list, downloaded at most once a day. If a download fails, the old copy is used. */
 export async function getSchemes(
   db: Db,
-  load: () => Promise<Scheme[]> = fetchSchemes,
+  load: () => Promise<Scheme[]> = () => fetchSchemes(),
 ): Promise<Scheme[]> {
   const lists = db.collection<SchemeListDoc>("schemeLists");
   const saved = await lists.findOne({ _id: "amfi" });
@@ -24,6 +24,12 @@ export async function getSchemes(
     console.warn("Using the saved AMFI list, because a new one could not be downloaded:", error);
     return saved.schemes;
   }
+}
+
+/** The stored list, however old. Empty when there is none. */
+export async function savedSchemes(db: Db): Promise<Scheme[]> {
+  const saved = await db.collection<SchemeListDoc>("schemeLists").findOne({ _id: "amfi" });
+  return saved?.schemes ?? [];
 }
 
 export async function saveSchemes(db: Db, schemes: Scheme[]): Promise<void> {

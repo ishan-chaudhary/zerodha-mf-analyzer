@@ -7,7 +7,9 @@ import type { FundDetails } from "@/sources/fundDetails";
 export type FundData = {
   prices: Price[];
   details?: FundDetails;
+  /** See Scheme. Missing until AMFI's list has been read. */
   isGrowth?: boolean;
+  paysOut?: boolean;
   /** The last day in the price history. AMFI's own price in `prices` is often a few days newer. */
   historyTo?: string;
 };

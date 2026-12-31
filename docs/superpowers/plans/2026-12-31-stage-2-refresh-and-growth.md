@@ -30,7 +30,7 @@
 1. A refresh where one site is down: other data still updates and old prices stay (Task 2).
 2. A fund younger than 3 or 5 years: "n/a", not a made-up return (Task 1).
 3. A dividend (IDCW) plan: its price drops at each payout, so returns from price are wrong and must not be shown (Tasks 1, 3).
-4. An upload newer than the stored prices: the file's price wins until a newer one arrives (Task 1).
+4. An upload newer than the stored prices: the file's price wins until a newer one arrives (Task 1). The file's price is from the last weekday before the upload at best, so a published price from that day or later is used instead.
 5. Only one upload, made today: the chart says growth starts now instead of drawing a dot (Task 3).
 
 ---

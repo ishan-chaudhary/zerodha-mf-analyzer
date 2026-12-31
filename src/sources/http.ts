@@ -6,29 +6,39 @@ export type SourceOptions = {
 
 export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-const TRIES = 3;
+/** The site itself is not working, so asking it about other funds is pointless for now. */
+export class SiteDownError extends Error {
+  override name = "SiteDownError";
+}
+
+type GetOptions = SourceOptions & { site?: string; tries?: number; timeoutMs?: number };
 
 /**
- * Gets JSON from a public site and hands it to `read`. A failed request, or a reply that `read`
- * rejects by throwing, is tried again after 1 and then 2 seconds. A 404 returns null at once.
+ * Asks a public site for something and hands the response to `read`. A failed request, or a reply
+ * that `read` rejects by throwing, is tried again after a short pause. A 404 returns null at once.
  */
-export async function getJson<T>(
+export async function get<T>(
   url: string,
-  read: (body: unknown) => T,
-  { fetcher = fetch, wait = sleep }: SourceOptions = {},
+  read: (response: Response) => Promise<T>,
+  { fetcher = fetch, wait = sleep, site = new URL(url).host, tries = 3, timeoutMs = 10_000 }: GetOptions = {},
 ): Promise<T | null> {
   for (let attempt = 1; ; attempt++) {
     try {
-      const response = await fetcher(url, { signal: AbortSignal.timeout(20_000), cache: "no-store" });
+      const response = await fetcher(url, { signal: AbortSignal.timeout(timeoutMs), cache: "no-store" }).catch(() => {
+        throw new SiteDownError(`${site} did not answer`);
+      });
       if (response.status === 404) return null;
-      if (!response.ok) throw new Error(`${new URL(url).host} replied with status ${response.status}`);
-      return read(await response.json());
+      if (!response.ok) throw new SiteDownError(`${site} replied with status ${response.status}`);
+      return await read(response);
     } catch (error) {
-      if (attempt === TRIES) throw error;
+      if (attempt === tries) throw error;
       await wait(attempt * 1000);
     }
   }
 }
+
+export const getJson = <T>(url: string, read: (body: unknown) => T, options?: SourceOptions) =>
+  get(url, async (response) => read(await response.json()), options);
 
 /** The date if it is a real YYYY-MM-DD one, else null. */
 export function realDate(text: string): string | null {

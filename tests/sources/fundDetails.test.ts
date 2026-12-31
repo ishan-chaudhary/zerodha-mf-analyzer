@@ -11,10 +11,16 @@ test("reads cost and size, from an object or a list of one", async () => {
 });
 
 test("missing values are null, not 0", async () => {
-  const fetcher = reply({ ISIN: "INF879O01027", expense_ratio: "", aum: null });
+  const fetcher = reply({ ISIN: "INF879O01027", expense_ratio: "", expense_ratio_date: "2026-11-30", aum: 100 });
   expect(await fetchFundDetails("INF879O01027", { fetcher, wait })).toEqual({
-    expenseRatio: null, expenseRatioDate: null, sizeCrore: null,
+    expenseRatio: null, expenseRatioDate: null, sizeCrore: 10,
   });
+});
+
+test("a reply with no values at all is a failure", async () => {
+  const fetcher = vi.fn(reply({ ISIN: "INF879O01027", expense_ratio: "", aum: null }));
+  await expect(fetchFundDetails("INF879O01027", { fetcher, wait })).rejects.toThrow("sent no cost or size");
+  expect(fetcher).toHaveBeenCalledTimes(3);
 });
 
 test("a fund the site doesn't list is null, without retrying", async () => {
