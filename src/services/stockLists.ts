@@ -5,9 +5,10 @@ import { savedSchemes } from "@/db/schemes";
 import { latestSnapshot, type SnapshotHolding } from "@/db/snapshots";
 import { ImportError } from "@/importers/readSheet";
 import { findStockList, readBook } from "@/importers/stockLists";
+import { BHARAT_STOCK, bharatStockKey, bharatStockLoader } from "@/sources/bharatStock";
 import { get, type SourceOptions } from "@/sources/http";
 import { siteFor } from "@/sources/stockLists";
-import { isRefreshDue, localDate } from "./dataStatus";
+import { localDate } from "./dataStatus";
 
 export const STOCK_LISTS = "Stock lists";
 
@@ -29,13 +30,17 @@ export function neededMonth(now = new Date()): string {
 
 const isCurrent = (fund: FundData | undefined, now: Date) => (fund?.stockList?.asOf ?? "") >= neededMonth(now).slice(0, 7);
 
+/** BharatStock has the lists of fund houses whose own sites block downloads, once you add a key. */
+const usesBharatStock = (fundHouse: string) => !siteFor(fundHouse).findFile && bharatStockKey() !== null;
+const isAutomatic = (fundHouse: string) => Boolean(siteFor(fundHouse).findFile) || usesBharatStock(fundHouse);
+
 /** Funds you have to fetch a file for, because their site blocks downloads or the last one failed. */
 export function fundsNeedingFile(holdings: Fund[], funds: Funds, run: RefreshRun | null, now = new Date()) {
   return uniqueFunds(holdings).flatMap(({ schemeCode, fundName, fundHouse, category }) => {
     if (!holdsShares({ category, fundName }) || isCurrent(funds.get(schemeCode), now)) return [];
-    const { page, findFile } = siteFor(fundHouse);
+    const { page } = siteFor(fundHouse);
     const failure = run?.problems.find((problem) => problem.source === STOCK_LISTS && problem.fund === fundName);
-    if (findFile && !failure) return [];
+    if (isAutomatic(fundHouse) && !failure) return [];
     return [{ schemeCode, fundName, fundHouse, page, month: neededMonth(now), problem: failure?.message ?? null }];
   });
 }
@@ -49,10 +54,10 @@ export function stockListStatus(holdings: Fund[], funds: Funds, run: RefreshRun 
 
   let status = "Up to date";
   if (needed > 0) status = needed === 1 ? "1 needs a file" : `${needed} need a file`;
-  else if (outdated > 0) status = !run ? "Not refreshed yet" : isRefreshDue(run, now) ? "Refresh due" : `${outdated} missing`;
+  else if (outdated > 0) status = run ? "Refresh due" : "Not refreshed yet";
   return {
     data: STOCK_LISTS,
-    source: "Fund house websites",
+    source: compared.some((fund) => usesBharatStock(fund.fundHouse)) ? `Fund house websites, ${BHARAT_STOCK}` : "Fund house websites",
     covered: dates.length,
     total: compared.length,
     asOf: dates.sort()[0] ?? null,
@@ -64,12 +69,15 @@ export function stockListStatus(holdings: Fund[], funds: Funds, run: RefreshRun 
 export type LoadStockList = (fundName: string, fundHouse: string, month: string) => Promise<StoredStockList | null>;
 
 /**
- * Gets stock lists from fund house websites. Many put every fund in one file, so each file is
+ * Gets stock lists from fund house websites, or BharatStock for those that block it. Many put every fund in one file, so each file is
  * downloaded and read once, however many funds need it. Null means the month isn't out yet.
  */
 export function stockListLoader(options: SourceOptions = {}): LoadStockList {
   const books = new Map<string, Promise<string[][][]>>();
+  const key = bharatStockKey();
+  const fromBharatStock = key ? bharatStockLoader(key, options) : null;
   return async (fundName, fundHouse, month) => {
+    if (usesBharatStock(fundHouse)) return fromBharatStock?.(fundName, fundHouse, month) ?? null;
     const url = await siteFor(fundHouse).findFile?.(fundName, month, options);
     if (!url) return null;
     if (!books.has(url)) books.set(url, download(url, options));
@@ -101,14 +109,14 @@ type UpdateDeps = {
 export async function updateStockLists({ db, holdings, names, funds, load, report, now }: UpdateDeps): Promise<void> {
   const month = neededMonth(now);
   const wanted = uniqueFunds(holdings).filter(
-    (fund) => holdsShares(fund) && siteFor(fund.fundHouse).findFile && !isCurrent(funds.get(fund.schemeCode), now),
+    (fund) => holdsShares(fund) && isAutomatic(fund.fundHouse) && !isCurrent(funds.get(fund.schemeCode), now),
   );
   await Promise.all(
     [...Map.groupBy(wanted, (fund) => fund.fundHouse).values()].map(async (sameHouse) => {
       for (const { schemeCode, fundName, fundHouse } of sameHouse) {
         try {
           const list = await load(names.get(schemeCode) ?? fundName, fundHouse, month);
-          if (!list) throw new Error(`${fundHouse} has no file for ${month.slice(0, 7)} on its site yet`);
+          if (!list) throw new Error(usesBharatStock(fundHouse) ? `${BHARAT_STOCK} has no ${month.slice(0, 7)} list yet` : `${fundHouse} has no file for ${month.slice(0, 7)} on its site yet`);
           if (list.asOf.slice(0, 7) !== month.slice(0, 7)) throw new Error(`The file is from ${list.asOf}, not ${month}`);
           await saveStockList(db, schemeCode, list);
         } catch (error) {

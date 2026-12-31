@@ -59,15 +59,10 @@ export function findStockList(grids: string[][][], fundName: string): StockList 
 
   const { asOf, rows } = table;
   const reject = (problem: string) => new ImportError(`${problem}, so this file was not used. Its layout may have changed.`);
-  const add = (list: Row[]) => list.reduce((total, row) => total + row.weight, 0);
-  const adds100 = (total: number) => total >= 98 && total <= 102;
-
-  // Everything a fund holds, cash included, makes up 100% of it. Some files write that as 1.
-  // Futures come on top, but some funds balance them with a cash line, so either total may be right.
   const held = add(rows.filter((row) => !row.future));
-  const scale = held < 1.5 ? 100 : 1;
-  const total = held * scale;
-  if (!adds100(total) && !adds100(add(rows) * scale)) {
+  const scale = held < 1.5 ? 100 : 1; // some files write 100% as 1
+  const { ok, total } = addsTo100(rows, scale);
+  if (!ok) {
     throw reject(`The weights of ${fundName} add up to ${Math.round(total)}%, not 100%`);
   }
   if (!asOf) throw reject(`The list of ${fundName} has no date`);
@@ -77,8 +72,19 @@ export function findStockList(grids: string[][][], fundName: string): StockList 
   return { asOf, stocks: shares(rows, scale) };
 }
 
+const add = (rows: Row[]) => rows.reduce((total, row) => total + row.weight, 0);
+
+/**
+ * Everything a fund holds, cash included, makes up 100% of it. Futures come on top, but some funds
+ * balance them with a cash line, so either total may be right.
+ */
+export function addsTo100(rows: Row[], scale = 1): { ok: boolean; total: number } {
+  const total = add(rows.filter((row) => !row.future)) * scale;
+  return { ok: [total, add(rows) * scale].some((sum) => sum >= 98 && sum <= 102), total };
+}
+
 /** "SCHEME NAME : Alpha Fund (Erstwhile Beta Fund)" -> "alphafund", to compare names in full. */
-const titleName = (text: string) =>
+export const titleName = (text: string) =>
   plain(
     text
       .replace(/\(.*$/, "")
@@ -87,7 +93,7 @@ const titleName = (text: string) =>
   );
 
 /** Adds up the rows of each stock. A future the fund has sold counts against the shares it holds. */
-function shares(rows: Table["rows"], scale: number): Stock[] {
+export function shares(rows: Row[], scale = 1): Stock[] {
   const byIsin = new Map<string, Stock>();
   for (const row of rows) {
     if (!isShare(row)) continue;

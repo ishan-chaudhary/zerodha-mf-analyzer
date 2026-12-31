@@ -11,7 +11,19 @@ export class SiteDownError extends Error {
   override name = "SiteDownError";
 }
 
-type GetOptions = SourceOptions & { site?: string; tries?: number; timeoutMs?: number; init?: RequestInit };
+/** The site answered with a clear no, so asking again would not help. */
+class RefusedError extends Error {
+  override name = "RefusedError";
+}
+
+type GetOptions = SourceOptions & {
+  site?: string;
+  tries?: number;
+  timeoutMs?: number;
+  init?: RequestInit;
+  /** What to say for replies that are a clear no, by status. These are not tried again. */
+  refusals?: Record<number, string>;
+};
 
 /**
  * Asks a public site for something and hands the response to `read`. A failed request, or a reply
@@ -20,7 +32,7 @@ type GetOptions = SourceOptions & { site?: string; tries?: number; timeoutMs?: n
 export async function get<T>(
   url: string,
   read: (response: Response) => Promise<T>,
-  { fetcher = fetch, wait = sleep, site = new URL(url).host, tries = 3, timeoutMs = 10_000, init }: GetOptions = {},
+  { fetcher = fetch, wait = sleep, site = new URL(url).host, tries = 3, timeoutMs = 10_000, init, refusals }: GetOptions = {},
 ): Promise<T | null> {
   for (let attempt = 1; ; attempt++) {
     try {
@@ -28,10 +40,11 @@ export async function get<T>(
         throw new SiteDownError(`${site} did not answer`);
       });
       if (response.status === 404) return null;
+      if (refusals?.[response.status]) throw new RefusedError(refusals[response.status]);
       if (!response.ok) throw new SiteDownError(`${site} replied with status ${response.status}`);
       return await read(response);
     } catch (error) {
-      if (attempt === tries) throw error;
+      if (attempt === tries || error instanceof RefusedError) throw error;
       await wait(attempt * 1000);
     }
   }

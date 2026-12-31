@@ -58,6 +58,46 @@ test("asks for a file when a site blocks downloads, and only then", () => {
   expect(need([["1", stored()], ["2", stored()]], failed)).toEqual([]);
 });
 
+describe("with a BharatStock key", () => {
+  beforeEach(() => {
+    vi.stubEnv("BHARATSTOCK_API_KEY", "test-key");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  test("asks for a file only when the download failed", () => {
+    const need = (problems?: RefreshRun["problems"]) => fundsNeedingFile([MID, CONTRA], new Map(), run(problems), NOW).map((f) => f.fundName);
+    expect(need()).toEqual([]);
+    expect(need([{ source: "Stock lists", fund: "HDFC Mid Cap Fund", message: "limit" }])).toEqual(["HDFC Mid Cap Fund"]);
+  });
+
+  test("the status row says to refresh, and names BharatStock only when one of your funds uses it", () => {
+    const status = (funds: SnapshotHolding[]) => stockListStatus(funds, new Map(), run(), NOW);
+    expect(status([MID, CONTRA])).toMatchObject({ status: "Refresh due", source: "Fund house websites, BharatStock" });
+    expect(status([CONTRA]).source).toBe("Fund house websites");
+  });
+
+  test("refresh gets blocked fund houses there, and the others from their own sites", async () => {
+    await saveSnapshot(t.db, { asOf: "2026-12-20", fileHash: "a", holdings: [MID, CONTRA, GOLD] });
+    const loadStockList = vi.fn(async () => ({ ...list(), source: "x" }));
+    await refresh({ db: t.db, now: NOW, loadSchemes: async () => [], loadPrices: async () => [], loadDetails: async () => null, wait: async () => {}, loadStockList });
+    expect(loadStockList).toHaveBeenCalledTimes(2);
+
+    const hosts = new Set<string>();
+    const fetcher = (async (address: string) => {
+      hosts.add(new URL(address).host);
+      return new Response("", { status: 500 });
+    }) as typeof fetch;
+    const load = stockListLoader({ fetcher, wait: async () => {} });
+    await expect(load("HDFC Mid Cap Fund", "HDFC Mutual Fund", "2026-11-30")).rejects.toThrow();
+    expect([...hosts]).toEqual(["bharatstockapi.com"]);
+    hosts.clear();
+    await expect(load("SBI Contra Fund", "SBI Mutual Fund", "2026-11-30")).rejects.toThrow();
+    expect([...hosts]).toEqual(["www.sbimf.com"]);
+  });
+});
+
 test("says which page and month", () => {
   expect(fundsNeedingFile([MID], new Map(), null, NOW)[0]).toMatchObject({
     month: "2026-11-30", page: expect.stringContaining("hdfcfund.com"),
@@ -71,7 +111,7 @@ test("the status row counts only funds that hold shares", () => {
   };
   expect(status([["1", stored()], ["2", stored()]])).toEqual([2, 2, "2026-11-30", "Up to date", true]);
   expect(status([["2", stored()]])).toEqual([1, 2, "2026-11-30", "1 needs a file", false]);
-  expect(status([["1", stored()]])).toEqual([1, 2, "2026-11-30", "1 missing", false]);
+  expect(status([["1", stored()]])).toEqual([1, 2, "2026-11-30", "Refresh due", false]);
   expect(status([["1", stored()]], null)).toEqual([1, 2, "2026-11-30", "Not refreshed yet", false]);
 });
 

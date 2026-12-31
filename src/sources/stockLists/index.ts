@@ -10,7 +10,7 @@ import { zerodha } from "./zerodha";
 /** To add a fund house: write its file next to these, then list it here. */
 const SITES: StockListSite[] = [
   mirae, ppfas, quant, sbi, tata, uti, zerodha,
-  // These don't let scripts download, so you get the page and an upload button. Checked 31 Dec 2026.
+  // These don't let scripts download, so BharatStock is used, or the page and an upload button. Checked 31 Dec 2026.
   { fundHouse: "HDFC Mutual Fund", page: "https://www.hdfcfund.com/statutory-disclosure/portfolio/monthly-portfolio" },
   { fundHouse: "Axis Mutual Fund", page: "https://www.axismf.com/statutory-disclosures" },
   { fundHouse: "Bandhan Mutual Fund", page: "https://bandhanmutual.com/downloads/portfolio-summary/monthly" },

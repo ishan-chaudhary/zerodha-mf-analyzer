@@ -35,7 +35,7 @@ export function NeedsFile({ funds }: { funds: Needed }) {
               {funds.length === 1 ? `${funds[0].fundName} needs a file` : `${funds.length} funds need a file`}
             </h2>
             <p>
-              {funds.every((fund) => !fund.problem) && "These fund house websites don't allow automatic downloads. "}Get the {formatMonth(funds[0].month)} monthly portfolio file from the fund house&apos;s website, then upload it here.
+              {funds.every((fund) => !fund.problem) && "These fund house websites don't allow automatic downloads. To skip this step, add a free BharatStock key (see the README). Or "}{funds.every((fund) => !fund.problem) ? "get" : "Get"} the {formatMonth(funds[0].month)} monthly portfolio file from the fund house&apos;s website, then upload it here.
             </p>
           </div>
           <ul className="flex flex-col gap-3">

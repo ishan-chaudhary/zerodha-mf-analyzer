@@ -25,7 +25,10 @@ A private mutual fund tracker that runs on your own computer.
 
 ## Stock lists
 
-The Overlap page needs to know which shares each fund holds. Fund houses publish this once a month. "Refresh now" downloads it from the sites that allow it. For the others, the Data page links to the right page and takes the file you download.
+The Overlap page needs to know which shares each fund holds. Fund houses publish this once a month. "Refresh now" downloads it from the sites that allow it. For the others, such as HDFC and Bandhan, it has two ways:
+
+- **With a free [BharatStock](https://bharatstockapi.com) key**, it downloads them from there. Put the key in `.env` or `.env.local` as `BHARATSTOCK_API_KEY`, restart `pnpm dev`, then refresh. The free plan allows 40 requests a day, and a refresh only asks for lists that are out of date. The code is in `src/sources/bharatStock.ts`.
+- **Without a key, or when that fails**, the Data page links to the right page and takes the file you download.
 
 To add a fund house, write its file in `src/sources/stockLists/` and list it in `index.ts` there.
 
