@@ -8,9 +8,10 @@ import { fetchSchemes, type Scheme } from "@/sources/amfi";
 import { fetchFundDetails, type FundDetails } from "@/sources/fundDetails";
 import { SiteDownError, sleep } from "@/sources/http";
 import { fetchPriceHistory } from "@/sources/priceHistory";
+import { officialCosts, updateMarket, type MarketDeps } from "./market";
 import { stockListLoader, updateStockLists, type LoadStockList } from "./stockLists";
 
-export type RefreshDeps = {
+export type RefreshDeps = MarketDeps & {
   db: Db;
   loadSchemes?: () => Promise<Scheme[]>;
   loadPrices?: (schemeCode: string) => Promise<Price[]>;
@@ -32,6 +33,8 @@ export async function refresh({
   loadPrices = (schemeCode) => fetchPriceHistory(schemeCode),
   loadDetails = (isin) => fetchFundDetails(isin),
   loadStockList = stockListLoader(),
+  loadPastPrices,
+  loadCosts,
   wait = sleep,
   now = new Date(),
 }: RefreshDeps): Promise<RefreshRun> {
@@ -116,7 +119,19 @@ export async function refresh({
       report,
       now,
     }),
+    updateMarket({ db, schemes, report, now, loadPastPrices, loadCosts }),
   ]);
+
+  // AMFI's cost is the official one, so it replaces the other site's. This comes last, because both
+  // write to the same place.
+  const official = await officialCosts(db);
+  const saved = await getFundData(db, heldNow.map((fund) => fund.schemeCode));
+  for (const { schemeCode } of heldNow) {
+    const found = official.get(schemeCode);
+    if (!found) continue;
+    const sizeCrore = saved.get(schemeCode)?.details?.sizeCrore ?? null;
+    await updateFund(db, schemeCode, { details: { expenseRatio: found.cost, expenseRatioDate: found.date, sizeCrore } });
+  }
 
   const run = { finishedAt: new Date(), problems };
   await saveRefresh(db, run);

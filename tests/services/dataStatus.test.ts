@@ -17,7 +17,7 @@ test("counts funds and shows the oldest date", () => {
   expect(rows).toEqual([
     { data: "Fund list and prices", source: "AMFI", covered: 2, asOf: "2026-12-28", status: "Up to date", ok: true, missing: [] },
     { data: "Price history", source: "mfapi.in", covered: 1, asOf: "2026-12-24", status: "1 missing", ok: false, missing: ["2"] },
-    { data: "Costs and size", source: "mf.captnemo.in", covered: 1, asOf: "2026-11-30", status: "1 missing", ok: false, missing: ["2"] },
+    { data: "Costs and size", source: "AMFI and mf.captnemo.in", covered: 1, asOf: "2026-11-30", status: "1 missing", ok: false, missing: ["2"] },
   ]);
 });
 test("a failed source says so", () => {

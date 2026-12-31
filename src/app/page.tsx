@@ -4,7 +4,9 @@ import { Suspense } from "react";
 import { fundStats } from "@/analytics/fundStats";
 import { summarise } from "@/analytics/portfolio";
 import type { FundData } from "@/db/fundData";
+import type { Review } from "@/db/reviews";
 import type { SnapshotHolding } from "@/db/snapshots";
+import { VerdictPill } from "./expert/VerdictPill";
 import { formatDate, formatGain, formatPercent, formatRupees, priceSource, shortCategory } from "./format";
 import { LineChart } from "./LineChart";
 import { loadPortfolio } from "./loadPortfolio";
@@ -44,7 +46,7 @@ async function Portfolio() {
     );
   }
 
-  const { holdings, points, funds, lastRefresh } = portfolio;
+  const { holdings, points, funds, lastRefresh, review } = portfolio;
   const total = summarise(holdings);
   return (
     <>
@@ -74,14 +76,14 @@ async function Portfolio() {
           </p>
         )}
       </section>
-      <FundTable holdings={holdings} total={total.current} funds={funds} />
+      <FundTable holdings={holdings} total={total.current} funds={funds} review={review} />
     </>
   );
 }
 
-type FundTableProps = { holdings: SnapshotHolding[]; total: number; funds: Map<string, FundData> };
+type FundTableProps = { holdings: SnapshotHolding[]; total: number; funds: Map<string, FundData>; review: Review | null };
 
-function FundTable({ holdings, total, funds }: FundTableProps) {
+function FundTable({ holdings, total, funds, review }: FundTableProps) {
   const sorted = [...holdings].sort((a, b) => b.currentValue - a.currentValue);
   const share = (h: SnapshotHolding) => (total > 0 ? (h.currentValue / total) * 100 : 0);
   const largest = Math.max(...sorted.map(share), 1);
@@ -91,7 +93,7 @@ function FundTable({ holdings, total, funds }: FundTableProps) {
     <section className="panel flex flex-col gap-2">
       <h2 className="text-[15px] font-semibold">Funds</h2>
       <div className="overflow-x-auto">
-        <table className="data-table min-w-[880px]">
+        <table className="data-table min-w-[1010px]">
           <thead>
             <tr>
               <th scope="col">Fund</th>
@@ -101,6 +103,7 @@ function FundTable({ holdings, total, funds }: FundTableProps) {
               <th scope="col" className="num">Your gain</th>
               <th scope="col" className="num">Fund, 3 years</th>
               <th scope="col" className="num">Fund, 5 years</th>
+              <th scope="col">Verdict</th>
             </tr>
           </thead>
           <tbody>
@@ -130,6 +133,11 @@ function FundTable({ holdings, total, funds }: FundTableProps) {
                   <td className="num">{formatPercent(summarise([h]).gainPercent)}</td>
                   <td className="num">{formatPercent(stats.year3)}</td>
                   <td className="num">{formatPercent(stats.year5)}</td>
+                  <td>
+                    <Link href="/expert" className="hover:underline">
+                      <VerdictPill verdict={review?.verdicts.find((v) => v.schemeCode === h.schemeCode)?.verdict} />
+                    </Link>
+                  </td>
                 </tr>
               );
             })}

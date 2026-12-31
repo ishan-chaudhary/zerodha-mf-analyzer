@@ -5,7 +5,7 @@ const WEEK_MS = 8 * 24 * 60 * 60 * 1000; // a week, and a day to spare
 const SOURCES: { data: string; source: string; dateOf: (fund: FundData) => string | null | undefined }[] = [
   { data: "Fund list and prices", source: "AMFI", dateOf: (fund) => fund.prices.at(-1)?.date },
   { data: "Price history", source: "mfapi.in", dateOf: (fund) => fund.historyTo },
-  { data: "Costs and size", source: "mf.captnemo.in", dateOf: (fund) => fund.details?.expenseRatioDate },
+  { data: "Costs and size", source: "AMFI and mf.captnemo.in", dateOf: (fund) => fund.details?.expenseRatioDate },
 ];
 
 /** One line per source: how many funds it covers, how old it is and whether the last refresh worked. */

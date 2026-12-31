@@ -14,15 +14,14 @@
  */
 import "server-only";
 import {
-  APICallError,
   generateText,
-  LoadAPIKeyError,
   NoObjectGeneratedError,
   NoOutputGeneratedError,
   Output,
 } from "ai";
 import type { LanguageModel } from "ai";
 import { z } from "zod";
+import { geminiProblem } from "@/agent/geminiProblem";
 import { model } from "@/agent/model";
 import { parseNumber } from "./numbers";
 import { ImportError, type Sheet } from "./readSheet";
@@ -167,30 +166,16 @@ async function askModel(sheet: Sheet, llm: LanguageModel): Promise<ColumnMapping
   }
 }
 
-/**
- * Turns SDK errors into something worth reading. Every SDK error class has `isInstance`. Prefer it
- * to `instanceof`, which fails if two copies of the SDK end up installed.
- */
+/** Turns SDK errors into something worth reading. */
 function explain(error: unknown): ImportError {
-  if (LoadAPIKeyError.isInstance(error)) {
-    return new ImportError(
-      "Add your Gemini key to .env.local as GOOGLE_GENERATIVE_AI_API_KEY, then restart the app.",
-    );
-  }
-  // APICallError: Gemini replied with an HTTP error. These codes mean the request was refused, which
-  // is nearly always a blank or wrong key, so the SDK does not retry them.
-  if (APICallError.isInstance(error) && [400, 401, 403].includes(error.statusCode ?? 0)) {
-    console.error("Gemini refused the request:", error.message);
-    return new ImportError(
-      "Gemini refused the request. Check GOOGLE_GENERATIVE_AI_API_KEY in .env.local, then restart the app.",
-    );
-  }
+  const problem = geminiProblem(error);
+  if (problem) return new ImportError(problem);
   // NoObjectGeneratedError: a reply came back, but it wasn't valid JSON or didn't fit the schema.
   // NoOutputGeneratedError: the call finished without a final answer, for example cut off early.
   if (NoObjectGeneratedError.isInstance(error) || NoOutputGeneratedError.isInstance(error)) {
     return new ImportError(UNCLEAR);
   }
-  // Everything else: offline, timed out or rate limited. Log it for the developer.
+  // Everything else: offline or timed out. Log it for the developer.
   // The request held no personal data, so neither does the error.
   console.error("Gemini column mapping failed:", error);
   return new ImportError(

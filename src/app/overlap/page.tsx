@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { HIGH_OVERLAP as HIGH } from "@/agent/checks";
 import { largestStocks, overlap } from "@/analytics/overlap";
 import { summarise } from "@/analytics/portfolio";
 import { fundsNeedingFile, holdsShares } from "@/services/stockLists";
@@ -9,7 +10,6 @@ import { loadPortfolio } from "../loadPortfolio";
 import { Strip } from "../Strip";
 import { PairGrid, type Pair } from "./PairGrid";
 
-const HIGH = 50;
 const LARGEST = 10;
 
 export default function OverlapPage() {

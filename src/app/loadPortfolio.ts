@@ -4,6 +4,8 @@ import { cache } from "react";
 import { growth, valueHoldings } from "@/analytics/growth";
 import { getDb } from "@/db/client";
 import { getFundData, latestRefresh } from "@/db/fundData";
+import { getMarket } from "@/db/market";
+import { latestReview } from "@/db/reviews";
 import { allSnapshots } from "@/db/snapshots";
 
 export const DATABASE_DOWN =
@@ -16,7 +18,7 @@ export const DATABASE_DOWN =
 export const loadPortfolio = cache(async () => {
   try {
     const db = await getDb();
-    const [uploads, lastRefresh] = await Promise.all([allSnapshots(db), latestRefresh(db)]);
+    const [uploads, lastRefresh, review, market] = await Promise.all([allSnapshots(db), latestRefresh(db), latestReview(db), getMarket(db)]);
     const latest = uploads.at(-1);
     if (!latest) return { portfolio: null };
 
@@ -30,6 +32,8 @@ export const loadPortfolio = cache(async () => {
         points: growth(uploads, prices),
         funds,
         lastRefresh,
+        review,
+        market,
       },
     };
   } catch (error) {

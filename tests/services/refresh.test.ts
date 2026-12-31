@@ -23,6 +23,8 @@ const deps = (changes: Partial<RefreshDeps> = {}): RefreshDeps => ({
   loadSchemes: async () => schemes,
   loadPrices: async () => history,
   loadDetails: async () => details,
+  loadPastPrices: async (date) => ({ date, navs: new Map() }),
+  loadCosts: async () => new Map(),
   wait: async () => {},
   ...changes,
 });
@@ -102,4 +104,13 @@ test("when AMFI fails, the list saved at upload still says which plans are Growt
   await saveSchemes(t.db, schemes);
   await refresh(deps({ loadSchemes: down }));
   expect((await getFundData(t.db, [FLEXI])).get(FLEXI)).toMatchObject({ isGrowth: true, paysOut: false });
+});
+
+test("AMFI's official cost replaces the other site's, and fills a gap", async () => {
+  const cost = { cost: 0.71, date: "2026-11-30" };
+  const names = schemes.filter((s) => [FLEXI, GOLD].includes(s.schemeCode)).map((s) => s.name.toLowerCase().replace(/[^a-z0-9]/g, ""));
+  await refresh(deps({ loadCosts: async () => new Map(names.map((name) => [name, cost])), loadDetails: async (isin) => (isin.includes(GOLD) ? null : details) }));
+  const funds = await getFundData(t.db, [FLEXI, GOLD]);
+  expect(funds.get(FLEXI)?.details).toEqual({ expenseRatio: 0.71, expenseRatioDate: "2026-11-30", sizeCrore: 100 });
+  expect(funds.get(GOLD)?.details).toEqual({ expenseRatio: 0.71, expenseRatioDate: "2026-11-30", sizeCrore: null });
 });

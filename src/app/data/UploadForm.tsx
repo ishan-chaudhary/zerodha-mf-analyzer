@@ -5,7 +5,8 @@ import { useState, useTransition } from "react";
 import type { Preview } from "@/services/importHoldings";
 import { formatNumber, formatPercent, formatRupees } from "../format";
 import { Strip } from "../Strip";
-import { confirmUpload, previewUpload, type ActionResult } from "./actions";
+import type { ActionResult } from "../actionResult";
+import { confirmUpload, previewUpload } from "./actions";
 import { FundPicker, planLabel } from "./FundPicker";
 import { MAX_FILE_BYTES, TOO_LARGE } from "./limits";
 

@@ -1,5 +1,6 @@
 import type { FundData as Fund, RefreshRun } from "@/db/fundData";
 import { dataStatus } from "@/services/dataStatus";
+import type { marketStatus } from "@/services/market";
 import type { stockListStatus } from "@/services/stockLists";
 import { formatDate } from "../format";
 
@@ -11,11 +12,12 @@ type Props = {
   funds: Map<string, Fund>;
   lastRefresh: RefreshRun | null;
   stockLists: ReturnType<typeof stockListStatus>;
+  similarFunds: ReturnType<typeof marketStatus>;
 };
 
-export function FundData({ names, funds, lastRefresh, stockLists }: Props) {
+export function FundData({ names, funds, lastRefresh, stockLists, similarFunds }: Props) {
   const sources = dataStatus([...names.keys()], funds, lastRefresh);
-  const rows = [...sources.map((row) => ({ ...row, total: names.size })), stockLists];
+  const rows = [...sources.map((row) => ({ ...row, total: names.size })), stockLists, similarFunds];
   const problems = lastRefresh?.problems ?? [];
   return (
     <section className="panel flex flex-col gap-3">

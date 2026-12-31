@@ -1,6 +1,5 @@
 "use server";
 
-import { MongoServerSelectionError } from "mongodb";
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/db/client";
 import { ImportError } from "@/importers/readSheet";
@@ -8,10 +7,8 @@ import { confirmImport, findSchemes, previewImport, type ConfirmInput, type Prev
 import { refresh } from "@/services/refresh";
 import { importStockLists } from "@/services/stockLists";
 import type { Scheme } from "@/sources/amfi";
-import { DATABASE_DOWN } from "../loadPortfolio";
+import { run, type ActionResult } from "../actionResult";
 import { MAX_FILE_BYTES, MAX_STOCK_FILE_BYTES, STOCK_FILE_TOO_LARGE, TOO_LARGE } from "./limits";
-
-export type ActionResult<T> = { ok: true; data: T } | { ok: false; message: string };
 
 export async function previewUpload(form: FormData): Promise<ActionResult<Preview>> {
   return run(async () => {
@@ -54,15 +51,4 @@ export async function confirmUpload(input: ConfirmInput): Promise<ActionResult<{
     revalidatePath("/", "layout");
     return { alreadySaved };
   });
-}
-
-async function run<T>(work: () => Promise<T>): Promise<ActionResult<T>> {
-  try {
-    return { ok: true, data: await work() };
-  } catch (error) {
-    if (error instanceof ImportError) return { ok: false, message: error.message };
-    if (error instanceof MongoServerSelectionError) return { ok: false, message: DATABASE_DOWN };
-    console.error("Data action failed:", error);
-    return { ok: false, message: "Something went wrong. Your saved data is unchanged." };
-  }
 }

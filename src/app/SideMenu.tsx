@@ -4,6 +4,7 @@ import { ActiveMenuLink, MenuLink } from "./MenuLink";
 const LINKS = [
   { href: "/", label: "Portfolio" },
   { href: "/overlap", label: "Overlap" },
+  { href: "/expert", label: "Expert" },
   { href: "/data", label: "Data" },
 ];
 

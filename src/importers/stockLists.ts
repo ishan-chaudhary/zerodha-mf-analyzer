@@ -194,7 +194,8 @@ function headerColumns(row: string[]) {
   return { isin, weight, name };
 }
 
-const plain = (text: string) => text.toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]/g, "");
+/** Letters and digits only, to compare names that differ in capitals and punctuation. */
+export const plain = (text: string) => text.toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]/g, "");
 
 /** The date a title gives, as YYYY-MM-DD. "As on 30 Nov 2026" wins over any other line with a date. */
 function findDate(title: string[][]): string | null {

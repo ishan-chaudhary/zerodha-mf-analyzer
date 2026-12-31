@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { localDate } from "@/services/dataStatus";
 import { formatDate } from "../format";
 import { loadPortfolio } from "../loadPortfolio";
+import { marketStatus } from "@/services/market";
 import { fundsNeedingFile, stockListStatus } from "@/services/stockLists";
 import { FundData } from "./FundData";
 import { NeedsFile } from "./NeedsFile";
@@ -28,7 +29,8 @@ async function Data() {
   const today = localDate(new Date());
   if (!portfolio) return <UploadForm today={today} lastUpload="Nothing uploaded yet" />;
 
-  const { holdings, uploadedAsOf, funds, lastRefresh } = portfolio;
+  const { holdings, uploadedAsOf, funds, lastRefresh, market } = portfolio;
+  const names = new Map(holdings.map((h) => [h.schemeCode, h.fundName]));
   const count = `${holdings.length} ${holdings.length === 1 ? "fund" : "funds"}`;
   return (
     <>
@@ -37,7 +39,13 @@ async function Data() {
       />
       <NeedsFile funds={fundsNeedingFile(holdings, funds, lastRefresh)} />
       <UploadForm today={today} lastUpload={`Last upload: ${formatDate(uploadedAsOf)}, ${count}`} />
-      <FundData names={new Map(holdings.map((h) => [h.schemeCode, h.fundName]))} funds={funds} lastRefresh={lastRefresh} stockLists={stockListStatus(holdings, funds, lastRefresh)} />
+      <FundData
+        names={names}
+        funds={funds}
+        lastRefresh={lastRefresh}
+        stockLists={stockListStatus(holdings, funds, lastRefresh)}
+        similarFunds={marketStatus([...names.keys()], market, lastRefresh)}
+      />
     </>
   );
 }
