@@ -109,6 +109,7 @@ async function Overlap() {
           </div>
           <p className="text-[13px] text-muted">
             Stock lists from {formatDate(dates[0])}{dates.at(-1) !== dates[0] && ` to ${formatDate(dates[dates.length - 1])}`}. Funds publish them once a month, so today&apos;s holdings can differ.
+            {waiting.length > 0 && " Funds without a list are not counted, so the true percentages can be higher."}
           </p>
         </section>
       )}

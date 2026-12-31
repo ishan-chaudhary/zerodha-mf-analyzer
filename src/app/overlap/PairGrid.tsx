@@ -25,7 +25,7 @@ export function PairGrid({ names, pairs, start }: { names: string[]; pairs: Pair
     <div className="flex flex-wrap items-start gap-3.5">
       <section className="panel flex min-w-0 flex-[2_1_520px] flex-col gap-3">
         <h2 className="text-[15px] font-semibold">All pairs</h2>
-        <div className="overflow-x-auto p-0.5">
+        <div className="relative overflow-x-auto p-0.5">
           <table className="w-full border-separate border-spacing-0.5 text-[13px]">
             <thead>
               <tr>

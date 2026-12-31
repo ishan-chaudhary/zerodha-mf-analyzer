@@ -19,8 +19,14 @@ A private mutual fund tracker that runs on your own computer.
 ## Scripts
 
 - `pnpm dev`: run the app
-- `pnpm refresh`: download fresh prices and fund details, the same as "Refresh now" on the Data page
+- `pnpm refresh`: download fresh prices, fund details and stock lists, the same as "Refresh now" on the Data page
 - `pnpm test`: run the tests (no internet or Gemini key needed after the first run, which downloads a test database)
 - `pnpm typecheck`, `pnpm lint`, `pnpm build`: checks
+
+## Stock lists
+
+The Overlap page needs to know which shares each fund holds. Fund houses publish this once a month. "Refresh now" downloads it from the sites that allow it. For the others, the Data page links to the right page and takes the file you download.
+
+To add a fund house, write its file in `src/sources/stockLists/` and list it in `index.ts` there.
 
 The design and plans are in `docs/superpowers/`.
