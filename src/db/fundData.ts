@@ -1,7 +1,11 @@
 import "server-only";
 import type { Db } from "mongodb";
 import type { Price } from "@/analytics/returns";
+import type { StockList } from "@/importers/stockLists";
 import type { FundDetails } from "@/sources/fundDetails";
+
+/** `source` is the address it was downloaded from, or the name of the file you uploaded. */
+export type StoredStockList = StockList & { source: string };
 
 /** Public data about one fund. Nothing here says how much of it you own. */
 export type FundData = {
@@ -12,6 +16,7 @@ export type FundData = {
   paysOut?: boolean;
   /** The last day in the price history. AMFI's own price in `prices` is often a few days newer. */
   historyTo?: string;
+  stockList?: StoredStockList;
 };
 
 export type RefreshRun = {
@@ -38,6 +43,14 @@ export async function addPrices(db: Db, schemeCode: string, prices: Price[]): Pr
 
 export async function updateFund(db: Db, schemeCode: string, changes: Partial<FundData>): Promise<void> {
   await funds(db).updateOne({ _id: schemeCode }, { $set: changes }, { upsert: true });
+}
+
+/** Keeps the newest list. Returns false when the stored one is newer, and leaves it alone. */
+export async function saveStockList(db: Db, schemeCode: string, list: StoredStockList): Promise<boolean> {
+  const saved = (await getFundData(db, [schemeCode])).get(schemeCode)?.stockList;
+  if (saved && saved.asOf > list.asOf) return false;
+  await updateFund(db, schemeCode, { stockList: list });
+  return true;
 }
 
 export async function saveRefresh(db: Db, run: RefreshRun): Promise<void> {

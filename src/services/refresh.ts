@@ -8,13 +8,16 @@ import { fetchSchemes, type Scheme } from "@/sources/amfi";
 import { fetchFundDetails, type FundDetails } from "@/sources/fundDetails";
 import { SiteDownError, sleep } from "@/sources/http";
 import { fetchPriceHistory } from "@/sources/priceHistory";
+import { stockListLoader, updateStockLists, type LoadStockList } from "./stockLists";
 
 export type RefreshDeps = {
   db: Db;
   loadSchemes?: () => Promise<Scheme[]>;
   loadPrices?: (schemeCode: string) => Promise<Price[]>;
   loadDetails?: (isin: string) => Promise<FundDetails | null>;
+  loadStockList?: LoadStockList;
   wait?: (ms: number) => Promise<void>;
+  now?: Date;
 };
 
 const PAUSE_MS = 300; // between requests to the same site, to go easy on free services
@@ -28,7 +31,9 @@ export async function refresh({
   loadSchemes = () => fetchSchemes(),
   loadPrices = (schemeCode) => fetchPriceHistory(schemeCode),
   loadDetails = (isin) => fetchFundDetails(isin),
+  loadStockList = stockListLoader(),
   wait = sleep,
+  now = new Date(),
 }: RefreshDeps): Promise<RefreshRun> {
   const uploads = await allSnapshots(db);
   // Sold funds are included, because the growth chart needs their prices.
@@ -82,7 +87,7 @@ export async function refresh({
     await updateFund(db, schemeCode, { isGrowth: scheme.isGrowth, paysOut: scheme.paysOut });
   }
 
-  // Two different sites, so these can run side by side.
+  // All different sites, so these can run side by side.
   await Promise.all([
     forEachFund("Price history", everHeld, async ({ schemeCode }) => {
       const prices = await loadPrices(schemeCode);
@@ -101,6 +106,15 @@ export async function refresh({
           sizeCrore: found.sizeCrore ?? saved?.sizeCrore ?? null,
         },
       });
+    }),
+    updateStockLists({
+      db,
+      holdings: heldNow,
+      names: new Map(schemes.map((scheme) => [scheme.schemeCode, scheme.name])),
+      funds: await getFundData(db, heldNow.map((fund) => fund.schemeCode)),
+      load: loadStockList,
+      report,
+      now,
     }),
   ]);
 
