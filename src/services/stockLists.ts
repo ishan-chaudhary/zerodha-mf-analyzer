@@ -15,8 +15,9 @@ type Fund = Pick<SnapshotHolding, "schemeCode" | "fundName" | "fundHouse" | "cat
 type Funds = Map<string, FundData>;
 
 /** Debt and gold funds, and funds that only hold other funds, have no shares to compare. */
-export const holdsShares = (category: string) =>
-  !/debt|income|gilt|liquid|gold|silver|\bfofs?\b|fund of funds/i.test(category);
+export const holdsShares = ({ category, fundName }: { category: string; fundName: string }) =>
+  !/debt|income|gilt|liquid|gold|silver|\bfofs?\b|fund of funds/i.test(category) &&
+  !/\b(gold|silver|liquid|g-?sec|sdl|gilt|bond)\b/i.test(fundName); // "Other ETFs" and "Index Funds" hold these too
 
 const PUBLISHED_BY_DAY = 10; // the rules give fund houses ten days after a month ends
 
@@ -31,7 +32,7 @@ const isCurrent = (fund: FundData | undefined, now: Date) => (fund?.stockList?.a
 /** Funds you have to fetch a file for, because their site blocks downloads or the last one failed. */
 export function fundsNeedingFile(holdings: Fund[], funds: Funds, run: RefreshRun | null, now = new Date()) {
   return uniqueFunds(holdings).flatMap(({ schemeCode, fundName, fundHouse, category }) => {
-    if (!holdsShares(category) || isCurrent(funds.get(schemeCode), now)) return [];
+    if (!holdsShares({ category, fundName }) || isCurrent(funds.get(schemeCode), now)) return [];
     const { page, findFile } = siteFor(fundHouse);
     const failure = run?.problems.find((problem) => problem.source === STOCK_LISTS && problem.fund === fundName);
     if (findFile && !failure) return [];
@@ -41,7 +42,7 @@ export function fundsNeedingFile(holdings: Fund[], funds: Funds, run: RefreshRun
 
 /** The stock list line of the Data page, in the same shape as the others from dataStatus. */
 export function stockListStatus(holdings: Fund[], funds: Funds, run: RefreshRun | null, now = new Date()) {
-  const compared = uniqueFunds(holdings).filter((fund) => holdsShares(fund.category));
+  const compared = uniqueFunds(holdings).filter((fund) => holdsShares(fund));
   const dates = compared.flatMap(({ schemeCode }) => funds.get(schemeCode)?.stockList?.asOf ?? []);
   const outdated = compared.filter(({ schemeCode }) => !isCurrent(funds.get(schemeCode), now)).length;
   const needed = fundsNeedingFile(holdings, funds, run, now).length;
@@ -100,7 +101,7 @@ type UpdateDeps = {
 export async function updateStockLists({ db, holdings, names, funds, load, report, now }: UpdateDeps): Promise<void> {
   const month = neededMonth(now);
   const wanted = uniqueFunds(holdings).filter(
-    (fund) => holdsShares(fund.category) && siteFor(fund.fundHouse).findFile && !isCurrent(funds.get(fund.schemeCode), now),
+    (fund) => holdsShares(fund) && siteFor(fund.fundHouse).findFile && !isCurrent(funds.get(fund.schemeCode), now),
   );
   await Promise.all(
     [...Map.groupBy(wanted, (fund) => fund.fundHouse).values()].map(async (sameHouse) => {
@@ -131,7 +132,7 @@ export async function importStockLists(
   let asOf = "";
   let problem: ImportError | null = null;
   for (const { schemeCode, fundName, category } of uniqueFunds(snapshot?.holdings ?? [])) {
-    if (!holdsShares(category)) continue;
+    if (!holdsShares({ category, fundName })) continue;
     try {
       const list = findStockList(grids, names.get(schemeCode) ?? fundName);
       if (!list) continue;

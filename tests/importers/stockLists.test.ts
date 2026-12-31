@@ -143,3 +143,76 @@ test("explains files it can't read", async () => {
   await expect(readBook("a.xlsx", new Uint8Array([1]))).rejects.toThrow("could not be read");
   await expect(readBook("a.zip", new Uint8Array([1]))).rejects.toThrow("could not be read");
 });
+
+const CASH = (weight: number) => ["Cash", "", "", "", "", String(weight)];
+const TITLE = (name: string) => [[name], ["Portfolio as on 30-11-26"], HEAD];
+
+test.each([
+  ["Alpha Hybrid Fund", "Alpha Hybrid Fund of Fund"],
+  ["Alpha Hybrid Fund", "Alpha Hybrid Passive FOF"],
+  ["Alpha Value ETF", "Alpha Value ETF FOF"],
+  ["Alpha Term Fund - Series V", "Alpha Term Fund - Series VI"],
+  ["Alpha Flexi Cap Fund", "New Alpha Flexi Cap Fund"],
+])("%s is not %s", (wanted, inFile) => {
+  expect(findStockList([[...TITLE(inFile), stock("Bank One", A, 95), CASH(5)]], wanted)).toBeNull();
+});
+
+test.each([
+  "SCHEME NAME : Alpha Flexi Cap Fund", "Scheme: Alpha Flexi Cap Fund.", "Alpha Flexi Cap Fund (Erstwhile Alpha Fund of Fund)",
+  "Alpha Flexi Cap Fund - An open ended scheme", "Portfolio Statement of Alpha Flexi Cap Fund as on 30 Nov 2026",
+  "MONTHLY PORTFOLIO STATEMENT OF ALPHA FLEXI CAP FUND FOR NOVEMBER 2026", "Alpha Flexi Cap Fund (An open-ended dynamic equity scheme investing across large cap stocks)",
+])("recognises the title %s", (title) => {
+  expect(findStockList([[...TITLE(title), stock("Bank One", A, 95), CASH(5)]], "Alpha Flexi Cap Fund")).not.toBeNull();
+});
+
+test("rejects a file whose ISINs can't be read, and reads lowercase ones", () => {
+  const list = (isin: string) => findStockList([[...TITLE("Alpha Flexi Cap Fund"), stock("Bank One", isin, 95), CASH(5)]], "Alpha Flexi Cap Fund");
+  expect(() => list("")).toThrow("ISIN");
+  expect(list(A.toLowerCase())?.stocks).toEqual([{ isin: A, name: "Bank One", weight: 95 }]);
+});
+
+test("never uses the next fund's table when the fund's own one is wrong", () => {
+  const grid = [
+    ...TITLE("Alpha Mid Cap Fund"), stock("Bank One", A, 60), ["TOTAL : Alpha Mid Cap Fund"],
+    ...TITLE("Alpha Gilt Fund"), stock("Bank Two", B, 95), CASH(5),
+  ];
+  expect(() => findStockList([grid], "Alpha Mid Cap Fund")).toThrow("add up to 60%");
+});
+
+test("sold futures don't count towards 100%, but reduce the stock", () => {
+  const grid = [
+    ...TITLE("Alpha Arbitrage Fund"), stock("Bank One", A, 60), stock("Bank Two", B, 30), stock("Bank One^", A, -55), CASH(10),
+  ];
+  expect(findStockList([grid], "Alpha Arbitrage Fund")?.stocks).toEqual([
+    { isin: B, name: "Bank Two", weight: 30 }, { isin: A, name: "Bank One", weight: 5 },
+  ]);
+});
+
+test("bought futures in a derivatives section don't count towards 100% either", () => {
+  const grid = [
+    ...TITLE("Alpha Savings Fund"), ["EQUITY"], stock("Bank One", A, 60), ["Sub Total", "", "", "", "", "60"],
+    ["DERIVATIVES"], ["(a) Index / Stock Futures"], stock("Bank Two", B, 8), stock("Bank One", A, -20), ["Sub Total", "", "", "", "", "-12"],
+    ["DEBT INSTRUMENTS"], stock("A bond", BOND, 40),
+  ];
+  expect(findStockList([grid], "Alpha Savings Fund")?.stocks).toEqual([
+    { isin: A, name: "Bank One", weight: 40 }, { isin: B, name: "Bank Two", weight: 8 },
+  ]);
+});
+
+test("subtracts futures listed by name in their own table under the grand total", () => {
+  const grid = [
+    ...TITLE("Alpha Arbitrage Fund"), stock("Bank One Ltd.", A, 60), stock("Bank Two Ltd.", B, 30), CASH(10),
+    ["GRAND TOTAL (AUM)", "", "", "", "", "100"], ["DERIVATIVES"],
+    ["Name of the Instrument", "Long / Short", "Industry", "Quantity", "Market value", "% to AUM"], ["Stock Futures"],
+    ["Bank One Ltd. 29.12.2026", "Short", "Banks", "-5", "-5", "-59.5"], ["Derivatives Total", "", "", "", "-5", "-59.5"],
+    ["Bank Two Ltd. 29.12.2026", "Short", "Banks", "-5", "-5", "-10"],
+  ];
+  expect(findStockList([grid], "Alpha Arbitrage Fund")?.stocks).toEqual([
+    { isin: B, name: "Bank Two Ltd.", weight: 30 }, { isin: A, name: "Bank One Ltd.", weight: 0.5 },
+  ]);
+});
+
+test("a made-up code for silver is not a foreign share", () => {
+  const grid = [...TITLE("Alpha Multi Asset Fund"), stock("Bank One", A, 60), stock("Silver", "IDIA00500002", 40)];
+  expect(findStockList([grid], "Alpha Multi Asset Fund")?.stocks).toHaveLength(1);
+});

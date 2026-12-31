@@ -39,39 +39,59 @@ function unzip(bytes: Uint8Array): Uint8Array[] {
   }
 }
 
-type Table = { title: string[][]; asOf: string | null; rows: { name: string; isin: string; weight: number }[] };
+/** `future` marks a bet on a stock's price. It comes on top of the 100% the fund holds. */
+type Row = { name: string; isin: string; weight: number; future: boolean };
+type Table = { title: string[][]; asOf: string | null; rows: Row[] };
 
 /**
  * Finds one fund's stock list in a file, which may hold every fund of the fund house. Returns null
  * when the fund isn't in it. Throws when it is, but the figures can't be trusted.
  */
 export function findStockList(grids: string[][][], fundName: string): StockList | null {
-  const tables = grids.flatMap(findTables);
-  const titled = (name: string) => tables.filter(({ title }) => title.some((row) => row.some((cell) => plain(cell).includes(name))));
-  const wanted = plain(fundName);
-  let found = titled(wanted);
-  if (found.length === 0) found = titled(wanted.replace(/fund$/, "")); // some files leave out "Fund"
-  found = found.filter((table) => table.rows.length > 0); // notes under a table can look like another one
-  if (found.length === 0) return null;
+  // Notes under a table can look like another table, but have no rows.
+  const tables = grids.flatMap(findTables).filter((table) => table.rows.length > 0);
+  const wanted = titleName(fundName);
+  const titled = (same: (title: string) => boolean) =>
+    tables.find(({ title }) => title.some((row) => row.some((cell) => same(titleName(cell)))));
+  const withoutFund = (name: string) => name.replace(/fund$/, ""); // some files leave out "Fund"
+  const table = titled((title) => title === wanted) ?? titled((title) => withoutFund(title) === withoutFund(wanted));
+  if (!table) return null;
 
-  let problem = "";
-  for (const { asOf, rows } of found) {
-    // Everything a fund holds, cash included, makes up 100% of it. Some files write that as 1.
-    const sum = rows.reduce((total, row) => total + row.weight, 0);
-    const scale = sum < 1.5 ? 100 : 1;
-    const total = sum * scale;
-    if (total < 98 || total > 102) problem ||= `The weights of ${fundName} add up to ${Math.round(total)}%, not 100%`;
-    else if (!asOf) problem ||= `The list of ${fundName} has no date`;
-    else return { asOf, stocks: shares(rows, scale) };
+  const { asOf, rows } = table;
+  const reject = (problem: string) => new ImportError(`${problem}, so this file was not used. Its layout may have changed.`);
+  const add = (list: Row[]) => list.reduce((total, row) => total + row.weight, 0);
+  const adds100 = (total: number) => total >= 98 && total <= 102;
+
+  // Everything a fund holds, cash included, makes up 100% of it. Some files write that as 1.
+  // Futures come on top, but some funds balance them with a cash line, so either total may be right.
+  const held = add(rows.filter((row) => !row.future));
+  const scale = held < 1.5 ? 100 : 1;
+  const total = held * scale;
+  if (!adds100(total) && !adds100(add(rows) * scale)) {
+    throw reject(`The weights of ${fundName} add up to ${Math.round(total)}%, not 100%`);
   }
-  throw new ImportError(`${problem}, so this file was not used. Its layout may have changed.`);
+  if (!asOf) throw reject(`The list of ${fundName} has no date`);
+  if (add(rows.filter((row) => row.isin && !row.future)) < held / 2) {
+    throw reject(`Most of the list of ${fundName} has no readable ISIN`);
+  }
+  return { asOf, stocks: shares(rows, scale) };
 }
+
+/** "SCHEME NAME : Alpha Fund (Erstwhile Beta Fund)" -> "alphafund", to compare names in full. */
+const titleName = (text: string) =>
+  plain(
+    text
+      .replace(/\(.*$/, "")
+      .replace(/^(scheme( name)?|fund name|(monthly )?portfolio( statement)? (of|for))\b[\s:-]+/i, "")
+      .replace(/\b(an? open\b|as (on|of|at)\b|for (the month|[a-z]+ \d{4})).*$/i, ""),
+  );
 
 /** Adds up the rows of each stock. A future the fund has sold counts against the shares it holds. */
 function shares(rows: Table["rows"], scale: number): Stock[] {
   const byIsin = new Map<string, Stock>();
-  for (const { isin, name, weight } of rows) {
-    if (!isShare(isin)) continue;
+  for (const row of rows) {
+    if (!isShare(row)) continue;
+    const { isin, name, weight } = row;
     const seen = byIsin.get(isin) ?? { isin, name, weight: 0 };
     byIsin.set(isin, { ...seen, weight: seen.weight + weight * scale });
   }
@@ -84,9 +104,11 @@ function shares(rows: Table["rows"], scale: number): Stock[] {
 /**
  * Whether an ISIN is a company's shares. In Indian ones, INE or IN9 is a company, the next four
  * characters say which, and the two after that say what it issued: 01 is shares, 08 a bond, and so on.
- * Foreign ones don't say, but Indian equity funds hold foreign shares, not foreign bonds.
+ * Foreign ones don't say, but Indian equity funds hold foreign shares, not foreign bonds. Some fund
+ * houses also make up a foreign-looking code for silver.
  */
-const isShare = (isin: string) => (isin.startsWith("IN") ? /^IN[E9]\w{4}01/.test(isin) : isin !== "");
+const isShare = ({ isin, name }: Row) =>
+  isin.startsWith("IN") ? /^IN[E9]\w{4}01/.test(isin) : isin !== "" && !/^(gold|silver)\b/i.test(name);
 
 const TITLE_ROWS = 15;
 
@@ -99,6 +121,8 @@ function findTables(grid: string[][]): Table[] {
   let columns = { isin: -1, name: -1, weight: -1 };
   let current: Table | null = null;
   let previousEnd = 0; // the row after the last one that belonged to a table
+  let inFutures = false; // under a heading such as "Stock Futures"
+  let extra: { table: Table; name: number; weight: number } | null = null; // futures under the grand total
 
   grid.forEach((row, i) => {
     const header = headerColumns(row);
@@ -106,33 +130,67 @@ function findTables(grid: string[][]): Table[] {
       const title = grid.slice(Math.max(previousEnd, i - TITLE_ROWS), i);
       const asOf = findDate(title);
       previousEnd = i + 1;
-      if (asOf || tables.length === 0) tables.push((current = { title, asOf, rows: [] }));
+      extra = null;
+      if (asOf || tables.length === 0) {
+        tables.push((current = { title, asOf, rows: [] }));
+        inFutures = false;
+      }
       columns = header;
       return;
     }
-    if (!current) return;
+    if (!current) {
+      extra = futuresHeader(row, tables.at(-1)) ?? extra;
+      if (extra && addFuture(row, extra) === "end") extra = null;
+      return;
+    }
 
-    const isin = /^[A-Z]{2}[A-Z0-9]{9}\d$/.exec(row[columns.isin] ?? "")?.[0] ?? "";
+    const isin = /^[A-Z]{2}[A-Z0-9]{9}\d$/.exec((row[columns.isin] ?? "").toUpperCase())?.[0] ?? "";
     const name = row[columns.name] ?? "";
     if (!isin && /^(grand total|net assets)/i.test(name)) {
-      current = null; // only notes follow, until the next table
+      current = null; // only futures and notes follow, until the next table
       previousEnd = i + 1;
       return;
     }
     const weight = parseNumber((row[columns.weight] ?? "").replace("%", ""));
-    if (weight === null) return; // a heading, or a stock under 0.01%, which files mark with a symbol
+    if (weight === null) {
+      // A heading, or a stock under 0.01%, which files mark with a symbol.
+      if (/^total\b/i.test(row.find(Boolean) ?? "")) previousEnd = i + 1;
+      else if (!isin && name && !/\btotal\b/i.test(name)) inFutures = /derivative|future|option/i.test(name) && !/margin/i.test(name);
+      return;
+    }
     previousEnd = i + 1;
     if (!isin && /\btotal\b/i.test(name)) return; // already counted, row by row
-    current.rows.push({ isin, name: name.replace(/^EQ - /, ""), weight });
+    // A fund can't hold less than none of a stock, so below zero is a future it has sold.
+    const future = inFutures || (weight < 0 && (isin !== "" || /\bcommodity\b/i.test(name)));
+    current.rows.push({ isin, name: name.replace(/^EQ - /, ""), weight, future });
   });
   return tables;
 }
 
+/** Some files list futures under the grand total, in a table with a "Long / Short" column and no ISINs. */
+function futuresHeader(row: string[], table: Table | undefined) {
+  const weight = row.findIndex(isWeightHeader);
+  const name = row.findIndex(isNameHeader);
+  return table && weight !== -1 && name !== -1 && row.some((cell) => /long\s*\/\s*short/i.test(cell)) ? { table, name, weight } : null;
+}
+
+/** Adds a future to the stock of the same name: "Bank One Ltd. 29.12.2026" goes with "Bank One Ltd.". */
+function addFuture(row: string[], { table, name, weight }: { table: Table; name: number; weight: number }): "end" | undefined {
+  if (/\btotal$/i.test(row[name] ?? "")) return "end";
+  const stockName = plain((row[name] ?? "").replace(/\s*\d{1,2}[./-]\d{1,2}[./-]\d{4}$/, ""));
+  const stock = table.rows.find((held) => held.isin && plain(held.name) === stockName);
+  const amount = parseNumber((row[weight] ?? "").replace("%", ""));
+  if (stock && amount !== null) table.rows.push({ ...stock, weight: amount, future: true });
+}
+
+const isWeightHeader = (cell: string) => cell.includes("%") && /\b(nav|net assets?|aum)\b/i.test(cell);
+const isNameHeader = (cell: string) => /\b(name|instrument|issuer|security|company)\b/i.test(cell);
+
 function headerColumns(row: string[]) {
   const isin = row.findIndex((cell) => /^isin\b/i.test(cell));
-  const weight = row.findIndex((cell) => cell.includes("%") && /\b(nav|net assets?|aum)\b/i.test(cell));
+  const weight = row.findIndex(isWeightHeader);
   if (isin === -1 || weight === -1) return null;
-  const name = row.findIndex((cell) => /\b(name|instrument|issuer|security|company)\b/i.test(cell));
+  const name = row.findIndex(isNameHeader);
   return { isin, weight, name };
 }
 

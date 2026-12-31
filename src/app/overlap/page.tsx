@@ -42,10 +42,10 @@ async function Overlap() {
   // One fund can be on two rows of your file.
   const held = [...Map.groupBy(holdings, (h) => h.schemeCode)].map(([code, rows]) => {
     const list = funds.get(code)?.stockList;
-    return { code, name: shortFundName(rows[0].fundName), worth: summarise(rows).current, category: rows[0].category, list, stocks: list?.stocks ?? [] };
+    return { code, name: shortFundName(rows[0].fundName), worth: summarise(rows).current, shares: holdsShares(rows[0]), list, stocks: list?.stocks ?? [] };
   });
   const compared = held.filter((fund) => fund.stocks.length > 0).sort((a, b) => b.worth - a.worth);
-  const waiting = held.filter((fund) => holdsShares(fund.category) && !fund.list);
+  const waiting = held.filter((fund) => fund.shares && !fund.list);
   const noShares = held.filter((fund) => !compared.includes(fund) && !waiting.includes(fund));
 
   const pairs: Pair[] = compared.flatMap((a, i) =>
@@ -72,7 +72,7 @@ async function Overlap() {
           <Strip
             items={[
               { label: "Highest overlap", value: `${highest.percent.toFixed(0)}%`, note: `${compared[highest.a].name} and ${compared[highest.b].name}` },
-              { label: `Pairs at ${HIGH}% or more`, value: `${pairs.filter((pair) => pair.percent >= HIGH).length} of ${pairs.length}`, note: `${compared.length} funds compared` },
+              { label: `Pairs at ${HIGH}% or more`, value: `${pairs.filter((pair) => Math.round(pair.percent) >= HIGH).length} of ${pairs.length}`, note: `${compared.length} funds compared` },
               { label: "Largest single stock", value: `${stocks[0].percent.toFixed(2)}%`, note: `${stocks[0].name}, across ${stocks[0].heldBy.length} ${stocks[0].heldBy.length === 1 ? "fund" : "funds"}` },
               { label: "Not compared", value: `${noShares.length} ${noShares.length === 1 ? "fund" : "funds"}`, note: noShares.length > 0 ? "They hold no shares" : "All your funds hold shares" },
             ]}

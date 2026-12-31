@@ -40,9 +40,10 @@ test("the needed month is the last one fund houses had time to publish", () => {
 
 test("knows which kinds of fund hold shares", () => {
   for (const yes of ["Equity Schemes - ELSS- Tax Saver Fund", "Index Funds - Equity Funds", "Other Scheme - Index Funds", "Hybrid Schemes - Arbitrage Fund"])
-    expect(holdsShares(yes)).toBe(true);
+    expect(holdsShares({ category: yes, fundName: "" })).toBe(true);
   for (const no of ["Income/Debt Oriented Schemes - Medium Term Fund", "Other Scheme - FoF Domestic", "Index Funds - Debt Funds", "Exchange Traded Funds (ETFs) - Gold ETF", "Fund of Funds Scheme (Domestic) - Fund of Funds Scheme (Domestic)"])
-    expect(holdsShares(no)).toBe(false);
+    expect(holdsShares({ category: no, fundName: "" })).toBe(false);
+  expect(holdsShares({ category: "Other Scheme - Other  ETFs", fundName: "SBI Silver ETF" })).toBe(false);
 });
 
 test("asks for a file when a site blocks downloads, and only then", () => {
