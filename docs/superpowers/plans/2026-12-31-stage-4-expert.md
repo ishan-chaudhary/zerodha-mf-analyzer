@@ -43,3 +43,13 @@
 - Similar-fund data older than the fund's own prices.
 - Gemini busy, over its limit, or without a key: the last review must stay on screen.
 - Personal details typed into the question box.
+
+## Change during the build: streaming and generative UI
+
+Asked for by the user while stage 4 was being built. It replaces the agent class and the two server actions.
+
+- `streamText` with tools runs the loop. Routes under `/api/expert/` stream to `useChat`.
+- Each tool result is a component (`Lookups.tsx`). Tool results are shown at once, because they are our own data.
+- Verdicts arrive one by one through `elementStream`. Each is checked before it is sent. The model's unchecked text never leaves the server.
+- At most two corrections. Each names the fund and the true comparison.
+- The routes refuse requests from other websites, which server actions do by themselves.

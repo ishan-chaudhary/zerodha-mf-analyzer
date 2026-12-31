@@ -8,27 +8,43 @@
  *   2. The model replies with either tool calls or its final answer.
  *   3. For tool calls, the SDK runs them, adds the results to the conversation and goes back to 1.
  *
- * So the model decides what to look up and when it knows enough. Each round is called a "step". You
- * could write this loop yourself around `generateText`. `ToolLoopAgent` is that loop, packed up.
+ * So the model decides what to look up and when it knows enough. Each round is called a "step".
+ * `streamText` does the looping: give it `tools` and say when to stop.
+ *
+ * WHY STREAMING
+ * `generateText` (mapColumns.ts) is silent until everything is done. `streamText` starts at once and
+ * hands you the pieces as they come. A review takes 10 seconds or more, so you see each lookup and
+ * each verdict as soon as it is ready:
+ *
+ *   Gemini -> streamText -> our checks -> UI message stream -> useChat in the browser -> components
+ *
+ * Showing tool results and data as components, not as text, is what the SDK calls "generative UI".
+ * The model picks the tools, and each tool has a component: src/app/expert/Lookups.tsx.
  *
  * HOW THIS ONE IS KEPT HONEST
  *   - The numbers come from tools (tools.ts), which read figures our own code worked out.
  *   - The answer has a fixed shape in which each number says which figure it is.
  *   - Code compares every number with the stored one, checks words such as "higher", and applies the
  *     rules (checks.ts).
- *   - A wrong answer goes back once with the list of mistakes. Wrong again, and you get an error
- *     message, never the wrong answer.
+ *   - A wrong answer goes back with the list of mistakes, at most twice. Still wrong, and you
+ *     get an error message, never the wrong answer.
+ *   - The model's own words are never streamed as it types them, because nobody has checked them yet.
+ *     Tool results can be shown at once: they come from our data, not from the model.
  */
 import "server-only";
-import { isStepCount, NoObjectGeneratedError, NoOutputGeneratedError, Output, ToolChoiceViolationError, ToolLoopAgent } from "ai";
-import type { LanguageModel, ModelMessage } from "ai";
-import { z } from "zod";
+import {
+  isStepCount, NoObjectGeneratedError, NoOutputGeneratedError, Output, streamText, ToolChoiceViolationError, toUIMessageStream,
+} from "ai";
+import type { LanguageModel, ModelMessage, UIMessageChunk, UIMessageStreamWriter } from "ai";
 import type { Review, SavedVerdict } from "@/db/reviews";
 import type { FundFacts } from "@/services/fundFacts";
-import { answerSchema, checkAnswer, checkVerdict, HIGH_OVERLAP, verdictSchema, type CheckedQuote, type Verdict } from "./checks";
+import { answerSchema, checkAnswer, checkVerdict, HIGH_OVERLAP, verdictSchema } from "./checks";
 import { geminiProblem } from "./geminiProblem";
+import type { ExpertAnswer, ExpertMessage } from "./messages";
 import { model } from "./model";
 import { createTools } from "./tools";
+
+export type { ExpertAnswer, ExpertMessage };
 
 /** A problem to show the user. Its message is written for them. */
 export class ExpertError extends Error {
@@ -74,114 +90,191 @@ Call listFunds first. Then call getMetrics, compareWithSimilar and getOverlap, e
 const ASK_RULES = `${COMMON_RULES}
 
 Answer the user's question about their funds. Look up what you need first.
+When the question is about a group, such as tax saving funds, include every fund whose name or notes fit, index funds too. When it asks for the most, highest or lowest, compare the figures of all of them before you answer, and name the one at the top of the list.
 If the tools can't answer it, say so. If it is not about their funds, say you can only help with those.`;
 
 // One review of 13 funds takes about 5 steps. The limit stops a confused model from looping forever,
 // which would eat the free quota. Writing the final answer counts as a step too.
 const MAX_STEPS = 10;
+const MAX_ATTEMPTS = 3;
 const TIMEOUT = { totalMs: 120_000 };
 
+type Writer = UIMessageStreamWriter<ExpertMessage>;
+/** `signal` stops the work when the user does. Tests pass a pretend model as `llm`, as in mapColumns.ts. */
+type Options = { signal?: AbortSignal; llm?: LanguageModel };
+
 /**
- * Creates an agent. It is cheap: like `gemini(...)` in model.ts, it only describes what to run.
+ * Settings that both jobs share. `streamText` takes them next to the model and the messages.
  *
- * - `stopWhen` ends the loop. By default that is after 20 steps.
- * - `output` gives the final answer a shape, as in mapColumns.ts. The model can still call tools
- *   before it: only the last step has to fit the schema.
+ * - `stopWhen` ends the loop. Without it, `streamText` stops after one step, so the model would call
+ *   a tool and never get to answer.
  * - `prepareStep` runs before every step and can change its settings. Here it forces a tool call in
  *   the first step (`toolChoice: "required"`), so the model can't answer from memory. After that it
  *   returns nothing, which leaves the default: the model chooses.
  * - `temperature: 0` asks for the most likely words instead of varied ones. You want the same funds
  *   to get the same verdicts tomorrow.
  */
-function createReviewer(facts: FundFacts[], llm: LanguageModel) {
-  return new ToolLoopAgent({
-    model: llm,
-    instructions: REVIEW_RULES,
-    tools: createTools(facts),
-    // Leaves out getLastReview, so that old verdicts don't influence new ones.
-    activeTools: ["listFunds", "getMetrics", "compareWithSimilar", "getOverlap", "getDataFreshness"],
-    output: Output.object({ schema: z.object({ verdicts: z.array(verdictSchema) }) }),
-    stopWhen: isStepCount(MAX_STEPS),
-    prepareStep: ({ stepNumber, messages }) => (stepNumber === 0 && messages.length === 1 ? { toolChoice: "required" } : undefined),
-    temperature: 0,
-  });
-}
-
-function createHelper(facts: FundFacts[], lastReview: Review | null, llm: LanguageModel) {
-  return new ToolLoopAgent({
-    model: llm,
-    instructions: ASK_RULES,
-    tools: createTools(facts, lastReview),
-    output: Output.object({ schema: answerSchema }),
-    stopWhen: isStepCount(MAX_STEPS),
-    prepareStep: ({ stepNumber, messages }) => (stepNumber === 0 && messages.length === 1 ? { toolChoice: "required" } : undefined),
-    temperature: 0,
-  });
-}
+const SHARED = {
+  stopWhen: isStepCount(MAX_STEPS),
+  prepareStep: ({ stepNumber, messages }: { stepNumber: number; messages: ModelMessage[] }) =>
+    stepNumber === 0 && messages.length === 1 ? { toolChoice: "required" as const } : undefined,
+  temperature: 0,
+  timeout: TIMEOUT,
+};
 
 /**
- * Reviews all funds. Returns one checked verdict per fund, or throws an ExpertError.
- *
- * @param llm Tests pass a pretend model here, as in mapColumns.ts.
+ * Reviews all funds. Each verdict goes to `writer` as soon as it has passed its checks. Returns one
+ * per fund, or throws an ExpertError.
  */
-export async function reviewFunds(facts: FundFacts[], llm: LanguageModel = model): Promise<SavedVerdict[]> {
-  const agent = createReviewer(facts, llm);
+export async function reviewFunds(facts: FundFacts[], writer: Writer, { signal, llm = model }: Options = {}): Promise<SavedVerdict[]> {
+  const tools = createTools(facts);
   const passed = new Map<string, SavedVerdict>();
+  const left = () => facts.filter((fund) => !passed.has(fund.schemeCode));
 
-  /** Keeps the verdicts that pass and returns what is wrong with the rest. */
-  function check(verdicts: Verdict[]): string[] {
-    return facts.flatMap((fund) => {
-      if (passed.has(fund.schemeCode)) return [];
-      const verdict = verdicts.find((v) => v.schemeCode === fund.schemeCode);
-      if (!verdict) return [`${fund.name} (${fund.schemeCode}) has no verdict.`];
-      const { reasons, problems } = checkVerdict(verdict, fund, facts);
-      if (problems.length === 0) passed.set(fund.schemeCode, { ...verdict, reasons, name: fund.name, facts: fund });
-      return problems;
-    });
-  }
-
-  await withOneRetry({
+  await withCorrections({
     prompt: "Review all my funds.",
+    signal,
+    writer,
     run: async (messages) => {
-      const result = await agent.generate({ messages, timeout: TIMEOUT });
-      return { problems: check(result.output.verdicts), said: result.responseMessages };
+      const wrong = new Map<string, string[]>();
+      const errors = rememberFirstError();
+
+      // This returns straight away, without `await`. The work goes on in the background, and `result`
+      // has several views of it: `stream`, `elementStream`, and promises such as `output`.
+      const result = streamText({
+        ...SHARED,
+        model: llm,
+        instructions: REVIEW_RULES,
+        messages,
+        tools,
+        // Leaves out getLastReview, so that old verdicts don't influence new ones.
+        activeTools: ["listFunds", "getMetrics", "compareWithSimilar", "getOverlap", "getDataFreshness"],
+        // `output` gives the final answer a shape, as in mapColumns.ts. The model can still call tools
+        // before it. `Output.array` is for lists: it makes `elementStream` below possible.
+        output: Output.array({ element: verdictSchema }),
+        abortSignal: signal,
+        onError: errors.onError,
+      });
+      writer.merge(lookupsOnly(toUIMessageStream({ stream: result.stream, tools })));
+
+      return errors.unwrap(async () => {
+        // The model writes one long JSON list. `elementStream` gives you each item the moment its
+        // closing bracket arrives, already checked against the schema. So the first verdict is on
+        // screen while the model is still writing the last.
+        for await (const verdict of result.elementStream) {
+          const fund = left().find((f) => f.schemeCode === verdict.schemeCode);
+          if (!fund) continue;
+          const { reasons, problems } = checkVerdict(verdict, fund, facts);
+          wrong.set(fund.schemeCode, problems);
+          if (problems.length > 0) continue;
+          const saved = { ...verdict, reasons, name: fund.name, facts: fund };
+          passed.set(fund.schemeCode, saved);
+          // Your own data in the stream: the type is "data-" plus a name from ExpertMessage. A second
+          // part with the same `id` would replace the first instead of adding one.
+          writer.write({ type: "data-verdict", id: fund.schemeCode, data: saved });
+        }
+        await result.output; // rejects if the list as a whole was broken off or no list at all
+        const problems = left().flatMap((fund) => wrong.get(fund.schemeCode) ?? [`${fund.name} (${fund.schemeCode}) has no verdict.`]);
+        return { problems, said: await result.responseMessages };
+      });
     },
     retry: (problems) =>
       `Some verdicts failed a check:\n- ${problems.join("\n- ")}\nCorrect them, using the tools if needed. Return only the verdicts of the funds named here.`,
     failed: () => {
-      const names = facts.filter((fund) => !passed.has(fund.schemeCode)).map((fund) => fund.name);
-      return `The expert's answer did not match your data, twice in a row, so it is not shown. It went wrong on ${names.join(", ")}. Try again.`;
+      const names = left().map((fund) => fund.name);
+      return `The expert's answer did not match your data, three times in a row, so this review is not saved. It went wrong on ${names.join(", ")}. Try again.`;
     },
   });
   return facts.map((fund) => passed.get(fund.schemeCode)!);
 }
 
-export type ExpertAnswer = { answer: string; quotes: (CheckedQuote & { schemeCode: string; name: string })[] };
-
 /** An ID, an email address, a long number, or an amount of money. */
 const PRIVATE =
   /\b[A-Z]{2,3}\d{4}\b|\b[A-Z]{5}\d{4}[A-Z]\b|@|\d{6,}|₹|\b(rs|inr|rupees?)\b|\d\s*(lakhs?|lacs?|crores?|cr)\b/i;
 
-/** Answers one question. Each question stands alone: the expert doesn't see earlier ones. */
-export async function askExpert(question: string, facts: FundFacts[], lastReview: Review | null, llm: LanguageModel = model): Promise<ExpertAnswer> {
+/**
+ * Answers one question. What the tools find goes to `writer` right away, the answer once it is
+ * checked. Each question stands alone: the expert doesn't see earlier ones.
+ */
+export async function askExpert(
+  question: string, facts: FundFacts[], lastReview: Review | null, writer: Writer, { signal, llm = model }: Options = {},
+): Promise<ExpertAnswer> {
   if (PRIVATE.test(question)) {
     throw new ExpertError("Your question seems to include an amount of money or personal details. Nothing was sent to Gemini. Ask again without them.");
   }
-  const agent = createHelper(facts, lastReview, llm);
+  const tools = createTools(facts, lastReview);
+  const nameOf = (code: string) => facts.find((fund) => fund.schemeCode === code)!.name;
   let answer: ExpertAnswer | null = null;
-  await withOneRetry({
+
+  await withCorrections({
     prompt: question,
+    signal,
+    writer,
     run: async (messages) => {
-      const result = await agent.generate({ messages, timeout: TIMEOUT });
-      const { quotes, problems } = checkAnswer(result.output, facts, question);
-      const nameOf = (code: string) => facts.find((fund) => fund.schemeCode === code)!.name;
-      answer = { answer: result.output.answer, quotes: quotes.map((quote) => ({ ...quote, name: nameOf(quote.schemeCode) })) };
-      return { problems, said: result.responseMessages };
+      const errors = rememberFirstError();
+      const result = streamText({
+        ...SHARED,
+        model: llm,
+        instructions: ASK_RULES,
+        messages,
+        tools,
+        output: Output.object({ schema: answerSchema }),
+        abortSignal: signal,
+        onError: errors.onError,
+      });
+      writer.merge(lookupsOnly(toUIMessageStream({ stream: result.stream, tools })));
+
+      return errors.unwrap(async () => {
+        // There is also `partialOutputStream`, which gives the half-written answer over and over as it
+        // grows. It would look livelier, but it would show numbers before they are checked.
+        const output = await result.output;
+        const { quotes, problems } = checkAnswer(output, facts, question);
+        if (problems.length === 0) {
+          answer = { answer: output.answer, quotes: quotes.map((quote) => ({ ...quote, name: nameOf(quote.schemeCode) })) };
+          writer.write({ type: "data-answer", id: "answer", data: answer });
+        }
+        return { problems, said: await result.responseMessages };
+      });
     },
     retry: (problems) => `Your answer failed a check:\n- ${problems.join("\n- ")}\nAnswer the question again, with this corrected.`,
-    failed: () => "The expert's answer did not match your data, twice in a row, so it is not shown. Try asking in another way.",
+    failed: () => "The expert's answer did not match your data, three times in a row, so it is not shown. Try asking in another way.",
   });
   return answer!;
+}
+
+/**
+ * Lets only the tool calls and their results through to the browser.
+ *
+ * `toUIMessageStream` turns everything the model does into chunks for the screen. That includes its
+ * text, which here is unchecked JSON, and errors, which `withCorrections` deals with. A TransformStream
+ * is a standard web API: chunks go in, and only what you `enqueue` comes out.
+ */
+function lookupsOnly(stream: ReadableStream<UIMessageChunk>) {
+  return stream.pipeThrough(
+    new TransformStream<UIMessageChunk, never>({
+      transform(chunk, controller) {
+        if (chunk.type.startsWith("tool-")) controller.enqueue(chunk as never);
+      },
+    }),
+  );
+}
+
+/**
+ * `streamText` never throws: it has already returned when something goes wrong. The real error goes
+ * to `onError`, and the promises reject with a vague "no output generated". This keeps the real one.
+ */
+function rememberFirstError() {
+  let first: unknown;
+  return {
+    onError: ({ error }: { error: unknown }) => { first ??= error; },
+    async unwrap<T>(work: () => Promise<T>): Promise<T> {
+      try {
+        return await work();
+      } catch (error) {
+        throw first ?? error;
+      }
+    },
+  };
 }
 
 type Attempt = {
@@ -189,25 +282,28 @@ type Attempt = {
   run: (messages: ModelMessage[]) => Promise<{ problems: string[]; said: ModelMessage[] }>;
   retry: (problems: string[]) => string;
   failed: () => string;
+  signal?: AbortSignal;
+  writer: Writer;
 };
 
 /**
- * Runs the agent, and once more if its answer has problems.
+ * Runs the expert, and up to two times more if its answer has problems.
  *
  * A model remembers nothing between calls. To have it correct itself you send the whole conversation
  * again: your prompt, everything it said (`responseMessages`, tool calls and results included), and
  * then your new message.
  */
-async function withOneRetry({ prompt, run, retry, failed }: Attempt): Promise<void> {
+async function withCorrections({ prompt, run, retry, failed, signal, writer }: Attempt): Promise<void> {
   const start: ModelMessage[] = [{ role: "user", content: prompt }];
   let messages = start;
-  for (let attempt = 1; attempt <= 2; attempt++) {
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     try {
       const { problems, said } = await run(messages);
       if (problems.length === 0) return;
       console.warn(`[expert] attempt ${attempt} failed its checks:\n- ${problems.join("\n- ")}`);
-      messages = [...start, ...said, { role: "user", content: retry(problems) }];
+      messages = [...messages, ...said, { role: "user", content: retry(problems) }];
     } catch (error) {
+      if (signal?.aborted) throw new ExpertError("Stopped.");
       // No usable answer: it didn't fit the schema, the steps ran out, or the model skipped the tool
       // call that `toolChoice: "required"` asks for. Start afresh.
       const unusable = [NoObjectGeneratedError, NoOutputGeneratedError, ToolChoiceViolationError].some((type) => type.isInstance(error));
@@ -219,6 +315,7 @@ async function withOneRetry({ prompt, run, retry, failed }: Attempt): Promise<vo
       console.warn(`[expert] attempt ${attempt} gave no usable answer:`, error);
       messages = start;
     }
+    if (attempt < MAX_ATTEMPTS) writer.write({ type: "data-notice", id: "notice", data: { text: "Part of the answer did not match your data. Asking again" } });
   }
   throw new ExpertError(failed());
 }

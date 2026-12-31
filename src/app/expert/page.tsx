@@ -9,8 +9,8 @@ import { loadPortfolio } from "../loadPortfolio";
 import { RefreshNotice } from "../RefreshNotice";
 import { Strip } from "../Strip";
 import { AskBox } from "./AskBox";
-import { Figures } from "./Figures";
-import { ReviewButton } from "./ReviewButton";
+import { ReviewPanel } from "./ReviewPanel";
+import { VerdictCard } from "./VerdictCard";
 import { VerdictPill } from "./VerdictPill";
 
 export default function ExpertPage() {
@@ -51,26 +51,28 @@ async function Expert() {
 
   return (
     <>
-      <ReviewButton
+      <RefreshNotice lastRefresh={lastRefresh} />
+      <ReviewPanel
+        fundCount={names.size}
         last={
           review
             ? `Reviewed ${formatDate(localDate(review.reviewedAt))}${pricesUpTo ? `, using prices from ${formatDate(pricesUpTo)}` : ""}.`
             : "Compares each fund with similar funds, an index fund and your other funds."
         }
-      />
-      <RefreshNotice lastRefresh={lastRefresh} />
-      {review && (
-        <>
-          <Strip items={ORDER.map((verdict) => count(verdict, verdicts))} />
-          {unreviewed.length > 0 && (
-            <p className="panel text-muted">Added since this review: {unreviewed.map(([, name]) => shortFundName(name)).join(", ")}. Review again to include them.</p>
-          )}
-          <div className="grid gap-3.5 xl:grid-cols-2">
-            {attention.map((verdict) => <VerdictCard key={verdict.schemeCode} {...verdict} />)}
-          </div>
-          <AllVerdicts verdicts={verdicts} />
-        </>
-      )}
+      >
+        {review && (
+          <>
+            <Strip items={ORDER.map((verdict) => count(verdict, verdicts))} />
+            {unreviewed.length > 0 && (
+              <p className="panel text-muted">Added since this review: {unreviewed.map(([, name]) => shortFundName(name)).join(", ")}. Review again to include them.</p>
+            )}
+            <div className="grid gap-3.5 xl:grid-cols-2">
+              {attention.map((verdict) => <VerdictCard key={verdict.schemeCode} {...verdict} />)}
+            </div>
+            <AllVerdicts verdicts={verdicts} />
+          </>
+        )}
+      </ReviewPanel>
       <AskBox />
     </>
   );
@@ -81,21 +83,6 @@ function count(verdict: Verdict["verdict"], verdicts: SavedVerdict[]) {
   const label = verdict[0].toUpperCase() + verdict.slice(1);
   const names = funds.slice(0, 2).map((v) => shortFundName(v.name)).join(", ") + (funds.length > 2 ? ` and ${funds.length - 2} more` : "");
   return { label, value: String(funds.length), note: verdict === "keep" ? "No action" : names || "None" };
-}
-
-function VerdictCard({ name, verdict, summary, reasons, wouldChange, facts }: SavedVerdict) {
-  return (
-    <section className="panel flex min-w-0 flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-[17px] font-semibold">{shortFundName(name)}</h2>
-        <VerdictPill verdict={verdict} />
-      </div>
-      <p>{summary}</p>
-      <Figures quotes={reasons} />
-      <p className="text-[13px] text-muted">What would change this: {wouldChange}</p>
-      {facts.notes.map((note) => <p key={note} className="text-[13px] text-muted">{note}</p>)}
-    </section>
-  );
 }
 
 function AllVerdicts({ verdicts }: { verdicts: SavedVerdict[] }) {

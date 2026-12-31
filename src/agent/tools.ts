@@ -17,6 +17,10 @@
  * For a full review the model ends up reading nearly everything. But for "is my gold fund expensive?"
  * it only fetches what it needs, and a new ability is one more entry here, with no prompt to rewrite.
  *
+ * WHAT YOU SEE OF THEM
+ * The same results also go to the browser, where src/app/expert/Lookups.tsx has a component for each.
+ * TypeScript derives the component's props from what `execute` returns (messages.ts).
+ *
  * PRIVACY
  * Whatever a tool returns is sent to Google. These only see FundFacts, which has no rupee amounts, no
  * units and nothing about who you are. Keep it that way when you add one.
@@ -24,7 +28,7 @@
 import { tool } from "ai";
 import { z } from "zod";
 import type { Review } from "@/db/reviews";
-import type { FundFacts } from "@/services/fundFacts";
+import type { Figure, FundFacts } from "@/services/fundFacts";
 
 const schemeCodes = z.array(z.string()).describe("schemeCodes from listFunds. Ask for all the funds you need at once");
 
@@ -69,17 +73,7 @@ export function createTools(facts: FundFacts[], lastReview: Review | null = null
       execute: async ({ schemeCodes }) =>
         forFunds(schemeCodes, ({ similarFunds, indexFund, measures: { year1, year3, year5, cost } }) => ({
           similarFunds, indexFund,
-          ...Object.fromEntries(
-            Object.entries({ year1, year3, year5, cost }).map(([key, f]) => [
-              key,
-              // Models are weak at comparing decimals: this one called 11.92 lower than 11.80. So the
-              // tool says which is higher, and the model only has to repeat it.
-              {
-                fund: f.value, similar: f.similar, indexFund: f.indexFund,
-                fundIsThanSimilar: direction(f.value, f.similar), fundIsThanIndexFund: direction(f.value, f.indexFund),
-              },
-            ]),
-          ),
+          year1: compared(year1), year3: compared(year3), year5: compared(year5), cost: compared(cost),
         })),
     }),
 
@@ -116,6 +110,14 @@ export function createTools(facts: FundFacts[], lastReview: Review | null = null
     }),
   };
 }
+
+/**
+ * Models are weak at comparing decimals: this one called 11.92 lower than 11.80. So the tool says
+ * which is higher, and the model only has to repeat it.
+ */
+const compared = ({ value, similar, indexFund }: Figure) => ({
+  fund: value, similar, indexFund, fundIsThanSimilar: direction(value, similar), fundIsThanIndexFund: direction(value, indexFund),
+});
 
 const direction = (value: number | null, other: number | null) =>
   value === null || other === null ? null : value === other ? "the same" : value > other ? "higher" : "lower";

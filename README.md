@@ -19,7 +19,7 @@ A private mutual fund tracker that runs on your own computer.
 ## Scripts
 
 - `pnpm dev`: run the app
-- `pnpm refresh`: download fresh prices, fund details and stock lists, the same as "Refresh now" on the Data page
+- `pnpm refresh`: download fresh prices, fund details, stock lists and figures of similar funds, the same as "Refresh now" on the Data page
 - `pnpm test`: run the tests (no internet or Gemini key needed after the first run, which downloads a test database)
 - `pnpm typecheck`, `pnpm lint`, `pnpm build`: checks
 
@@ -30,3 +30,20 @@ The Overlap page needs to know which shares each fund holds. Fund houses publish
 To add a fund house, write its file in `src/sources/stockLists/` and list it in `index.ts` there.
 
 The design and plans are in `docs/superpowers/`.
+
+## Expert
+
+The Expert page gives each fund a verdict (keep, watch, review or not enough data) and answers questions. Refresh on the Data page once first: that downloads the figures of similar funds.
+
+How it works, in reading order:
+
+- `src/services/fundFacts.ts` works out all figures. It leaves out rupee amounts, so Gemini never gets them.
+- `src/agent/tools.ts` lets Gemini look those figures up.
+- `src/agent/expert.ts` runs Gemini with `streamText`, and sends wrong answers back for correction.
+- `src/agent/checks.ts` compares every number, and words such as "higher", with the stored figures. An answer that fails is never shown.
+- `src/app/api/expert/` streams the result to the browser.
+- `src/app/expert/ReviewPanel.tsx` and `Lookups.tsx` turn the stream into components with `useChat`.
+
+A review makes about 5 requests to Gemini. The free tier allows only so many a minute: if you hit the limit, wait a minute.
+
+The verdicts are automated observations, not professional financial advice.

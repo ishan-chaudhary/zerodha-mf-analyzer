@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@ai-sdk/google": "^4.0.149",
+    "@ai-sdk/react": "4.0.218",
     "ai": "^7.1.22",
     "exceljs": "^4.4.0",
     "fflate": "^0.8.4",

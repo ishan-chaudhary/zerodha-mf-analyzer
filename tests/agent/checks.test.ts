@@ -115,7 +115,7 @@ test.each([
   "It is too new, having a price history of less than 3 years.",
   "The 5-year return is lower than the index fund.",
 ])("catches words that say the opposite of the data: %s", (summary) => {
-  expect(problems({ summary })).toContain("opposite");
+  expect(problems({ summary })).toContain("not what the data says");
 });
 
 test.each([
@@ -134,6 +134,37 @@ test("what would change the verdict may describe the opposite", () => {
 test("checks the words of an answer against the funds it quotes", () => {
   const all = [facts("1"), facts("2", { cost: [1.5, 0.9] })];
   const quote = { schemeCode: "1", metric: "cost" as const, value: 0.7, comparedWith: "similar funds" as const, comparedValue: 0.9, otherFund: null };
-  expect(checkAnswer({ answer: "Its cost is higher than similar funds.", quotes: [quote] }, all, "").problems.join()).toContain("opposite");
+  expect(checkAnswer({ answer: "Its cost is higher than similar funds.", quotes: [quote] }, all, "").problems.join()).toContain("not what the data says");
   expect(checkAnswer({ answer: "Its cost is lower than similar funds.", quotes: [quote] }, all, "").problems).toEqual([]);
+});
+
+test("every problem with a verdict names its fund, so that the model knows which one to correct", () => {
+  const fund = facts("1");
+  const { problems: found } = checkVerdict(verdict({ summary: "Its cost is higher than similar funds, at 9.99%.", reasons: [] }), fund, [fund]);
+  expect(found.length).toBeGreaterThan(2);
+  for (const problem of found) expect(problem).toContain(fund.name);
+});
+
+test("a figure of the index fund labelled as similar funds gets the right label", () => {
+  const alone = facts("1", { year3: [15.53, null, 13] });
+  const checked = checkVerdict(verdict(reason({ comparedValue: 13 })), alone, [alone]);
+  expect(checked.reasons[0]).toMatchObject({ comparedWith: "index fund", comparedValue: 13 });
+});
+
+test("can't be higher than similar funds that have no figure", () => {
+  const alone = facts("1", { year3: [15.53, null, 13] });
+  const reasons = [{ metric: "year3" as const, value: 15.53, comparedWith: "index fund" as const, comparedValue: 13, otherFund: null }];
+  expect(problems({ reasons, summary: "It has higher 3 year returns than similar funds." }, alone)).toContain("not what the data says");
+  expect(problems({ reasons, summary: "It has higher 3 year returns than the index fund." }, alone)).toBe("");
+});
+
+test("a fund with a 3 year return isn't too new", () => {
+  expect(problems({ summary: "It is too new to judge on returns." })).toContain("not what the data says");
+  expect(problems({ summary: "It is too new for a 5 year return." })).toBe("");
+});
+
+test("a wrong comparison comes back with the right one", () => {
+  const fund = facts("1", { year5: [15, null, 15.5] }); // cheaper and ahead over 3 years, behind its index fund over 5
+  const found = checkVerdict(verdict({ summary: "Its cost is higher." }), fund, [fund]).problems.join(" ");
+  expect(found).toContain("3 year return is higher than similar funds, 5 year return is lower than the index fund, cost is lower than similar funds");
 });

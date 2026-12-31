@@ -1,8 +1,7 @@
-import { APICallError } from "ai";
+import { APICallError, createUIMessageStream, simulateReadableStream, type InferUIMessageChunk, type UIMessageStreamWriter } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import type { Verdict } from "@/agent/checks";
-import { askExpert, reviewFunds } from "@/agent/expert";
-import { modelFailing } from "../helpers";
+import { askExpert, reviewFunds, type ExpertMessage } from "@/agent/expert";
 import { facts } from "./facts";
 
 const usage = {
@@ -11,23 +10,51 @@ const usage = {
 };
 type Step = { tool: string; input?: object } | { reply: unknown };
 
-/** A pretend Gemini that works through a script: tool calls and final replies, in order. */
+/** A pretend Gemini that streams a script: tool calls and final replies, in order, text in small pieces. */
 function modelDoing(...steps: Step[]) {
   let i = 0;
   return new MockLanguageModelV4({
-    doGenerate: async () => {
+    doStream: async () => {
       const step = steps[i++];
       if (!step) throw new Error("the script has ended");
-      if ("reply" in step) {
-        return { content: [{ type: "text", text: JSON.stringify(step.reply) }], finishReason: { unified: "stop", raw: undefined }, usage, warnings: [] };
+      if ("tool" in step) {
+        return {
+          stream: simulateReadableStream({
+            chunks: [
+              { type: "tool-call" as const, toolCallId: `call-${i}`, toolName: step.tool, input: JSON.stringify(step.input ?? {}) },
+              { type: "finish" as const, finishReason: { unified: "tool-calls" as const, raw: undefined }, usage },
+            ],
+          }),
+        };
       }
+      const pieces = JSON.stringify(step.reply).match(/[^]{1,40}/g) ?? [];
       return {
-        content: [{ type: "tool-call", toolCallId: `call-${i}`, toolName: step.tool, input: JSON.stringify(step.input ?? {}) }],
-        finishReason: { unified: "tool-calls", raw: undefined }, usage, warnings: [],
+        stream: simulateReadableStream({
+          chunks: [
+            { type: "text-start" as const, id: "t" },
+            ...pieces.map((delta) => ({ type: "text-delta" as const, id: "t", delta })),
+            { type: "text-end" as const, id: "t" },
+            { type: "finish" as const, finishReason: { unified: "stop" as const, raw: undefined }, usage },
+          ],
+        }),
       };
     },
   });
 }
+
+const modelFailing = (error: Error = new Error("offline")) =>
+  new MockLanguageModelV4({ doStream: async () => { throw error; } });
+
+/** Runs `work` with a real stream and returns its result with everything the browser would receive. */
+async function watch<T>(work: (writer: UIMessageStreamWriter<ExpertMessage>) => Promise<T>) {
+  let done!: Promise<T>;
+  const stream = createUIMessageStream<ExpertMessage>({ execute: async ({ writer }) => { done = work(writer); await done.catch(() => {}); } });
+  const chunks = await Array.fromAsync(stream as unknown as AsyncIterable<InferUIMessageChunk<ExpertMessage>>);
+  return { chunks, result: await done };
+}
+const reviewed = async (llm: MockLanguageModelV4) => (await watch((writer) => reviewFunds(funds, writer, { llm }))).result;
+const asked = async (question: string, llm: MockLanguageModelV4) =>
+  (await watch((writer) => askExpert(question, funds, null, writer, { llm }))).result;
 
 const LIST: Step = { tool: "listFunds" };
 const funds = [facts("1"), facts("2")];
@@ -35,70 +62,106 @@ const good = (schemeCode: string, value = 15.53): Verdict => ({
   schemeCode, verdict: "keep", summary: "Ahead of similar funds.", wouldChange: "Falling behind.",
   reasons: [{ metric: "year3", value, comparedWith: "similar funds", comparedValue: 14.1, otherFund: null }],
 });
-const sent = (llm: MockLanguageModelV4, call = -1) => JSON.stringify(llm.doGenerateCalls.at(call)?.prompt);
+const sent = (llm: MockLanguageModelV4, call = -1) => JSON.stringify(llm.doStreamCalls.at(call)?.prompt);
 
 test("looks facts up with tools, then returns a checked verdict per fund, in your order", async () => {
-  const llm = modelDoing({ tool: "listFunds" }, { tool: "getMetrics", input: { schemeCodes: ["1"] } }, { reply: { verdicts: [good("2"), good("1", 15.5)] } });
-  const verdicts = await reviewFunds(funds, llm);
+  const llm = modelDoing({ tool: "listFunds" }, { tool: "getMetrics", input: { schemeCodes: ["1"] } }, { reply: { elements: [good("2"), good("1", 15.5)] } });
+  const verdicts = await reviewed(llm);
   expect(verdicts.map((v) => v.schemeCode)).toEqual(["1", "2"]);
   expect(verdicts[0]).toMatchObject({ name: funds[0].name, verdict: "keep", facts: funds[0], reasons: [{ value: 15.53, asOf: "2026-12-30" }] });
   expect(sent(llm)).toContain("15.53"); // the tool result went back to the model
-  expect(llm.doGenerateCalls[0].toolChoice).toEqual({ type: "required" });
+  expect(llm.doStreamCalls[0].toolChoice).toEqual({ type: "required" });
 });
 
 test("asks once more about the funds that failed a check, and keeps the others", async () => {
-  const llm = modelDoing(LIST, { reply: { verdicts: [good("1"), good("2", 99)] } }, { reply: { verdicts: [good("2")] } });
-  expect(await reviewFunds(funds, llm)).toHaveLength(2);
+  const llm = modelDoing(LIST, { reply: { elements: [good("1"), good("2", 99)] } }, { reply: { elements: [good("2")] } });
+  expect(await reviewed(llm)).toHaveLength(2);
   expect(sent(llm)).toContain("year3 is not 99");
-  expect(llm.doGenerateCalls).toHaveLength(3);
+  expect(llm.doStreamCalls).toHaveLength(3);
 });
 
 test("a fund left out counts as failed", async () => {
-  const llm = modelDoing(LIST, { reply: { verdicts: [good("1")] } }, { reply: { verdicts: [good("2")] } });
-  expect(await reviewFunds(funds, llm)).toHaveLength(2);
+  const llm = modelDoing(LIST, { reply: { elements: [good("1")] } }, { reply: { elements: [good("2")] } });
+  expect(await reviewed(llm)).toHaveLength(2);
   expect(sent(llm)).toContain("no verdict");
 });
 
-test("gives up after the second wrong answer, without showing it", async () => {
-  const llm = modelDoing(LIST, { reply: { verdicts: [good("1"), good("2", 99)] } }, { reply: { verdicts: [good("2", 98)] } });
-  await expect(reviewFunds(funds, llm)).rejects.toThrow(/did not match.*Fund 2/);
+test("corrects twice, with the whole conversation so far, and saves what passed", async () => {
+  const llm = modelDoing(LIST, { reply: { elements: [good("1"), good("2", 99)] } }, { reply: { elements: [good("2", 98)] } }, { reply: { elements: [good("2")] } });
+  expect(await reviewed(llm)).toHaveLength(2);
+  expect(sent(llm)).toContain("year3 is not 99");
+  expect(sent(llm)).toContain("year3 is not 98");
+});
+
+test("gives up after the third wrong answer, without showing it", async () => {
+  const wrong = { reply: { elements: [good("2", 98)] } };
+  await expect(reviewed(modelDoing(LIST, { reply: { elements: [good("1"), good("2", 99)] } }, wrong, wrong))).rejects.toThrow(/did not match.*Fund 2/);
 });
 
 test("a reply that isn't a verdict also gets a second try", async () => {
-  const llm = modelDoing(LIST, { reply: "sorry" }, LIST, { reply: { verdicts: [good("1"), good("2")] } });
-  expect(await reviewFunds(funds, llm)).toHaveLength(2);
+  const llm = modelDoing(LIST, { reply: "sorry" }, LIST, { reply: { elements: [good("1"), good("2")] } });
+  expect(await reviewed(llm)).toHaveLength(2);
 });
 
 test("an answer from memory, without looking anything up, also gets a second try", async () => {
-  const llm = modelDoing({ reply: { verdicts: [] } }, LIST, { reply: { verdicts: [good("1"), good("2")] } });
-  expect(await reviewFunds(funds, llm)).toHaveLength(2);
+  const llm = modelDoing({ reply: { elements: [] } }, LIST, { reply: { elements: [good("1"), good("2")] } });
+  expect(await reviewed(llm)).toHaveLength(2);
 });
 
 test("explains when Gemini is over its limit, down, or refuses the key", async () => {
   const status = (statusCode: number) =>
     modelFailing(new APICallError({ message: "no", url: "", requestBodyValues: {}, statusCode, isRetryable: false }));
-  await expect(reviewFunds(funds, status(429))).rejects.toThrow("limit");
-  await expect(reviewFunds(funds, status(400))).rejects.toThrow("GOOGLE_GENERATIVE_AI_API_KEY");
-  await expect(reviewFunds(funds, modelFailing())).rejects.toThrow("could not be reached");
+  await expect(reviewed(status(429))).rejects.toThrow("limit");
+  await expect(reviewed(status(400))).rejects.toThrow("GOOGLE_GENERATIVE_AI_API_KEY");
+  await expect(reviewed(modelFailing())).rejects.toThrow("could not be reached");
 });
 
 const quote = { schemeCode: "1", metric: "cost", value: 0.7, comparedWith: "similar funds", comparedValue: 0.9, otherFund: null };
 
 test("answers a question with checked numbers", async () => {
   const llm = modelDoing({ tool: "getLastReview" }, { reply: { answer: "It costs 0.7% a year.", quotes: [quote] } });
-  expect(await askExpert("What does fund 1 cost?", funds, null, llm)).toMatchObject({ answer: "It costs 0.7% a year.", quotes: [{ value: 0.7, name: funds[0].name }] });
+  expect(await asked("What does fund 1 cost?", llm)).toMatchObject({ answer: "It costs 0.7% a year.", quotes: [{ value: 0.7, name: funds[0].name }] });
 });
 
-test("an answer with wrong numbers is retried once, then refused", async () => {
+test("an answer with wrong numbers is corrected twice, then refused", async () => {
   const wrong = { reply: { answer: "It costs 2.5% a year.", quotes: [] } };
-  await expect(askExpert("Cost?", funds, null, modelDoing(LIST, wrong, wrong))).rejects.toThrow("did not match");
+  await expect(asked("Cost?", modelDoing(LIST, wrong, wrong, wrong))).rejects.toThrow("did not match");
 });
 
 test.each(["My PAN is ABCDE1234F", "client AB1234", "me@example.com", "I have ₹5,00,000 in it", "Add 2 lakh?", "Rs. 5000 more?"])(
   "never sends personal details or amounts: %s",
   async (question) => {
     const llm = modelDoing();
-    await expect(askExpert(question, funds, null, llm)).rejects.toThrow("Nothing was sent");
-    expect(llm.doGenerateCalls).toHaveLength(0);
+    await expect(asked(question, llm)).rejects.toThrow("Nothing was sent");
+    expect(llm.doStreamCalls).toHaveLength(0);
   },
 );
+
+test("streams each verdict once it has passed, and never a wrong one or the model's raw text", async () => {
+  const llm = modelDoing(LIST, { reply: { elements: [good("1"), good("2", 99)] } }, { reply: { elements: [good("2")] } });
+  const { chunks } = await watch((writer) => reviewFunds(funds, writer, { llm }));
+  const verdicts = chunks.filter((chunk) => chunk.type === "data-verdict");
+  expect(verdicts.map((chunk) => chunk.data.schemeCode)).toEqual(["1", "2"]);
+  const types = chunks.map((chunk) => chunk.type as string);
+  expect(types.indexOf("tool-output-available")).toBeLessThan(types.indexOf("data-verdict"));
+  expect(types.indexOf("data-verdict")).toBeLessThan(types.indexOf("data-notice")); // the first card didn't wait for the retry
+  expect(types.filter((type) => type.startsWith("text") || type === "error")).toEqual([]);
+  expect(JSON.stringify(chunks)).not.toContain("99");
+});
+
+test("streams tool results while it works, and the answer only once it is checked", async () => {
+  const wrong = { reply: { answer: "It costs 2.5% a year.", quotes: [] } };
+  const right = { reply: { answer: "It costs 0.7% a year.", quotes: [quote] } };
+  const llm = modelDoing({ tool: "getMetrics", input: { schemeCodes: ["1"] } }, wrong, right);
+  const { chunks } = await watch((writer) => askExpert("Cost?", funds, null, writer, { llm }));
+  expect(chunks.find((chunk) => chunk.type === "tool-output-available")).toMatchObject({ output: [{ schemeCode: "1", cost: 0.7 }] });
+  expect(chunks.filter((chunk) => chunk.type === "data-answer")).toHaveLength(1);
+  expect(JSON.stringify(chunks)).not.toContain("2.5%");
+});
+
+test("stops for good when the user stops it", async () => {
+  const stop = new AbortController();
+  const llm = new MockLanguageModelV4({ doStream: async () => { stop.abort(); throw stop.signal.reason; } });
+  await expect(watch((writer) => askExpert("Cost?", funds, null, writer, { llm, signal: stop.signal }))).rejects.toThrow("Stopped");
+  expect(llm.doStreamCalls).toHaveLength(1);
+});

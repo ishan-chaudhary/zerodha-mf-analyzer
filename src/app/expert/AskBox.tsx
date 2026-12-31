@@ -1,24 +1,39 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import type { ExpertAnswer } from "@/agent/expert";
-import { ask } from "./actions";
+import { useChat } from "@ai-sdk/react";
+import { DefaultChatTransport } from "ai";
+import { useState } from "react";
+import type { ExpertMessage } from "@/agent/messages";
 import { Figures } from "./Figures";
+import { currentStep, Lookups } from "./Lookups";
+import { readable } from "./ReviewPanel";
+
+/**
+ * `useChat` is explained in ReviewPanel.tsx. By default it sends the whole conversation each time.
+ * Here each question stands alone, so `prepareSendMessagesRequest` sends only the last one.
+ */
+const transport = new DefaultChatTransport<ExpertMessage>({
+  api: "/api/expert/ask",
+  prepareSendMessagesRequest: ({ messages }) => ({
+    body: { question: messages.at(-1)?.parts.map((part) => (part.type === "text" ? part.text : "")).join("") },
+  }),
+});
 
 export function AskBox() {
-  const [question, setQuestion] = useState("");
-  const [asked, setAsked] = useState<{ question: string; answer?: ExpertAnswer; problem?: string } | null>(null);
-  const [pending, startTransition] = useTransition();
+  // The SDK leaves the text field to you: it only handles the messages.
+  const [input, setInput] = useState("");
+  const { messages, sendMessage, setMessages, status, error, stop, clearError } = useChat<ExpertMessage>({ transport });
+  const running = status === "submitted" || status === "streaming";
+  const question = messages.find((message) => message.role === "user")?.parts.find((part) => part.type === "text")?.text;
+  const parts = messages.find((message) => message.role === "assistant")?.parts ?? [];
+  const answer = parts.find((part) => part.type === "data-answer")?.data;
 
   function send() {
-    const text = question.trim();
-    if (!text || pending) return;
-    setAsked(null);
-    startTransition(async () => {
-      const result = await ask(text).catch(() => null);
-      if (!result) setAsked({ question: text, problem: "The app did not respond. Check that it is still running, then try again." });
-      else setAsked(result.ok ? { question: text, answer: result.data } : { question: text, problem: result.message });
-    });
+    const text = input.trim();
+    if (!text || running) return;
+    clearError();
+    setMessages([]);
+    void sendMessage({ text });
   }
 
   return (
@@ -33,30 +48,31 @@ export function AskBox() {
       >
         <input
           id="ask"
-          value={question}
+          value={input}
           maxLength={500}
           autoComplete="off"
           aria-describedby="ask-privacy"
           placeholder="Which of my funds costs the most?"
-          onChange={(event) => setQuestion(event.target.value)}
+          onChange={(event) => setInput(event.target.value)}
           className="min-h-11 min-w-0 flex-[1_1_240px] rounded-md border border-edge bg-ground px-3.5"
         />
-        <button type="submit" className="button-quiet" disabled={pending || !question.trim()}>{pending ? "Asking" : "Ask"}</button>
+        {running ? (
+          <button type="button" className="button-quiet" onClick={() => void stop()}>Stop</button>
+        ) : (
+          <button type="submit" className="button-quiet" disabled={!input.trim()}>Ask</button>
+        )}
       </form>
       <p id="ask-privacy" className="text-[13px] text-muted">
         Your question goes to Gemini, so leave out amounts and personal details. Each question is answered on its own.
       </p>
+      {question && <p className="font-semibold">{question}</p>}
       <div aria-live="polite" className="flex flex-col gap-3 empty:hidden">
-        {pending && <p className="text-muted">Looking it up</p>}
-        {asked && (
-          <>
-            <p className="font-semibold">{asked.question}</p>
-            {asked.problem && <p className="text-on-review">{asked.problem}</p>}
-            {asked.answer && <p className="max-w-[70ch] whitespace-pre-line">{asked.answer.answer}</p>}
-            {asked.answer && <Figures quotes={asked.answer.quotes} />}
-          </>
-        )}
+        {running && !answer && <p className="text-muted">{currentStep(parts)}</p>}
+        {error && <p className="text-on-review">{readable(error)}</p>}
+        {answer && <p className="max-w-[70ch] whitespace-pre-line">{answer.answer}</p>}
+        {answer && <Figures quotes={answer.quotes} />}
       </div>
+      <Lookups parts={parts} />
     </section>
   );
 }

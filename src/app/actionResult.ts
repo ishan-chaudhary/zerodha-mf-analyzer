@@ -11,9 +11,13 @@ export async function run<T>(work: () => Promise<T>): Promise<ActionResult<T>> {
   try {
     return { ok: true, data: await work() };
   } catch (error) {
-    if (error instanceof ImportError || error instanceof ExpertError) return { ok: false, message: error.message };
-    if (error instanceof MongoServerSelectionError) return { ok: false, message: DATABASE_DOWN };
-    console.error("Action failed:", error);
-    return { ok: false, message: "Something went wrong. Your saved data is unchanged." };
+    return { ok: false, message: problemMessage(error) };
   }
+}
+
+export function problemMessage(error: unknown): string {
+  if (error instanceof ImportError || error instanceof ExpertError) return error.message;
+  if (error instanceof MongoServerSelectionError) return DATABASE_DOWN;
+  console.error("Action failed:", error);
+  return "Something went wrong. Your saved data is unchanged.";
 }

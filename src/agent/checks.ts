@@ -61,8 +61,12 @@ export function checkVerdict(verdict: Verdict, fund: FundFacts, all: FundFacts[]
   }
 
   const known = [...figuresOf(fund), ...fund.overlaps.map((other) => other.percent)];
-  problems.push(...unknownNumbers(`${verdict.summary} ${verdict.wouldChange}`, known, all));
-  problems.push(...wrongWords(verdict.summary, [fund])); // not wouldChange, which says what isn't so yet
+  const inText = [
+    ...unknownNumbers(`${verdict.summary} ${verdict.wouldChange}`, known, all),
+    ...wrongWords(verdict.summary, [fund]), // not wouldChange, which says what isn't so yet
+  ];
+  problems.push(...inText.map((problem) => `${fund.name}: ${problem}`));
+  if (inText.length > 0) problems.push(`${fund.name}: ${comparisons(fund)}`);
   return { reasons, problems };
 }
 
@@ -89,7 +93,7 @@ export function checkAnswer({ answer, quotes }: Answer, all: FundFacts[], questi
 function checkQuotes(quotes: Quote[], fund: FundFacts) {
   const problems: string[] = [];
   const reasons = quotes.flatMap((quote): CheckedQuote[] => {
-    const { metric, value, comparedWith, comparedValue, otherFund } = quote;
+    const { metric, value, comparedValue, otherFund } = quote;
     const wrong = (what: string) => {
       problems.push(`${fund.name}: ${what}`);
       return [];
@@ -107,6 +111,9 @@ function checkQuotes(quotes: Quote[], fund: FundFacts) {
     const same = figure.value !== null && (matches(value, figure.value) || (metric === "largestFall" && matches(-value, figure.value)));
     if (!same) return wrong(`${metric} is not ${value}. The data says ${figure.value ?? "nothing, so leave it out"}.`);
 
+    // The right figure under the wrong label is easy to put right.
+    const isIndexFund = figure.similar === null && comparedValue !== null && figure.indexFund !== null && matches(comparedValue, figure.indexFund);
+    const comparedWith = isIndexFund ? "index fund" : quote.comparedWith;
     const stored = { "similar funds": figure.similar, "index fund": figure.indexFund, nothing: null }[comparedWith];
     const noneToCompare = stored === null && comparedValue === null;
     if (comparedWith !== "nothing" && !noneToCompare && (stored === null || comparedValue === null || !matches(comparedValue, stored))) {
@@ -156,6 +163,17 @@ function weakPoints({ measures: { year3, year5, cost } }: FundFacts): string[] {
 const isDearer = ({ value, similar }: FundFacts["measures"]["cost"]) =>
   value !== null && similar !== null && value - similar >= DEARER_BY - 1e-9;
 
+/** The true comparisons in words. A model corrects itself far better when it is told what is right. */
+function comparisons({ measures: { year3, year5, cost } }: FundFacts): string {
+  const said = Object.entries({ "3 year return": year3, "5 year return": year5, cost }).flatMap(([label, { value, similar, indexFund }]) => {
+    const other = similar ?? indexFund;
+    if (value === null) return [`${label} is not known`];
+    if (other === null) return [`${label} has nothing to compare with`];
+    return [`${label} is ${value === other ? "the same as" : value > other ? "higher than" : "lower than"} ${similar === null ? "the index fund" : "similar funds"}`];
+  });
+  return `the data says: ${said.join(", ")}.`;
+}
+
 const figuresOf = (fund: FundFacts) =>
   Object.values(fund.measures).flatMap(({ value, similar, indexFund }) => [value, similar, indexFund].filter((n) => n !== null));
 
@@ -198,15 +216,16 @@ const CLAIMS = {
 function wrongWords(text: string, funds: FundFacts[]): string[] {
   if (funds.length === 0) return [];
   const problems: string[] = [];
-  const say = (claim: string) => problems.push(`"${claim.trim()}" says the opposite of the data. Check which figure is higher.`);
+  const say = (claim: string) => problems.push(`"${claim.trim()}" is not what the data says. Check what the fund is compared with, and which figure is higher.`);
 
   for (const sentence of text.split(/(?<=[.!?])\s+/)) {
-    const onlyIndex = /index fund/i.test(sentence) && !/similar/i.test(sentence);
+    const [saysSimilar, saysIndex] = [/similar/i.test(sentence), /index fund/i.test(sentence)];
     const isTrue = (measure: "year1" | "year3" | "year5" | "cost", word: string) =>
       funds.some(({ measures }) => {
         const { value, similar, indexFund } = measures[measure];
-        const others = (onlyIndex ? [indexFund] : /index fund/i.test(sentence) ? [similar, indexFund] : [similar ?? indexFund]).filter((n) => n !== null);
-        if (value === null || others.length === 0) return true; // nothing to check it with
+        const others = [saysSimilar && similar, saysIndex && indexFund, !saysSimilar && !saysIndex && (similar ?? indexFund)].filter((n) => typeof n === "number");
+        if (value === null) return true; // nothing to check
+        if (others.length === 0) return similar === null && indexFund === null; // compared with something that has no figure
         return others.some((other) => (new RegExp(`^(${HIGHER})$`, "i").test(word) ? value >= other : value <= other));
       });
     const find = (patterns: string[]) => patterns.flatMap((pattern) => [...sentence.matchAll(new RegExp(pattern, "gi"))]);
@@ -222,6 +241,8 @@ function wrongWords(text: string, funds: FundFacts[]): string[] {
 
     const young = /\b(?:less than|under|below) ([135]) years?\b/i.exec(sentence);
     if (young && !funds.some(({ measures: { history } }) => history.value === null || history.value < Number(young[1]))) say(young[0]);
+    const tooNew = /\btoo new\b(?! (?:for|to have))/i.exec(sentence);
+    if (tooNew && !funds.some(({ measures }) => measures.year3.value === null)) say(tooNew[0]);
   }
   return problems;
 }
