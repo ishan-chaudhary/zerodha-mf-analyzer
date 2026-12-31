@@ -1,21 +1,39 @@
 import "server-only";
 import { MongoServerSelectionError } from "mongodb";
 import { cache } from "react";
+import { growth, valueHoldings } from "@/analytics/growth";
 import { getDb } from "@/db/client";
-import { latestSnapshot, type Snapshot } from "@/db/snapshots";
+import { getFundData, latestRefresh } from "@/db/fundData";
+import { allSnapshots } from "@/db/snapshots";
 
 export const DATABASE_DOWN =
   "MongoDB is not running. Open Docker, then run: docker start mongodb";
 
 /**
- * The latest holdings, or a message to show if the database can't be reached. The menu and the page
- * both call this; cache() makes them share one read per request.
+ * Your holdings at the newest prices, with their history. `portfolio` is null before the first
+ * upload. The menu and the page both call this; cache() makes them share one read per request.
  */
-export const loadPortfolio = cache(async (): Promise<{ snapshot: Snapshot | null; problem?: string }> => {
+export const loadPortfolio = cache(async () => {
   try {
-    return { snapshot: await latestSnapshot(await getDb()) };
+    const db = await getDb();
+    const [uploads, lastRefresh] = await Promise.all([allSnapshots(db), latestRefresh(db)]);
+    const latest = uploads.at(-1);
+    if (!latest) return { portfolio: null };
+
+    const codes = new Set(uploads.flatMap((upload) => upload.holdings.map((h) => h.schemeCode)));
+    const funds = await getFundData(db, [...codes]);
+    const prices = new Map([...funds].map(([code, fund]) => [code, fund.prices]));
+    return {
+      portfolio: {
+        uploadedAsOf: latest.asOf,
+        ...valueHoldings(latest, prices),
+        points: growth(uploads, prices),
+        funds,
+        lastRefresh,
+      },
+    };
   } catch (error) {
     if (!(error instanceof MongoServerSelectionError)) throw error;
-    return { snapshot: null, problem: DATABASE_DOWN };
+    return { portfolio: null, problem: DATABASE_DOWN };
   }
 });

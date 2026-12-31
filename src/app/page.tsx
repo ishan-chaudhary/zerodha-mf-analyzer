@@ -1,9 +1,12 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { fundStats } from "@/analytics/fundStats";
 import { summarise } from "@/analytics/portfolio";
+import type { FundData } from "@/db/fundData";
 import type { SnapshotHolding } from "@/db/snapshots";
-import { formatDate, formatNumber, formatPercent, formatRupees } from "./format";
+import { formatDate, formatGain, formatPercent, formatRupees, shortCategory } from "./format";
+import { LineChart } from "./LineChart";
 import { loadPortfolio } from "./loadPortfolio";
 import { Strip } from "./Strip";
 
@@ -20,9 +23,9 @@ export default function PortfolioPage() {
 
 async function Portfolio() {
   await connection(); // read the database on each visit, never at build time
-  const { snapshot, problem } = await loadPortfolio();
+  const { portfolio, problem } = await loadPortfolio();
 
-  if (problem || !snapshot) {
+  if (problem || !portfolio) {
     return (
       <section className="panel flex flex-col items-start gap-3">
         {problem ? (
@@ -40,24 +43,48 @@ async function Portfolio() {
     );
   }
 
-  const total = summarise(snapshot.holdings);
+  const { holdings, points, funds, pricesFrom, lastRefresh } = portfolio;
+  const total = summarise(holdings);
   return (
     <>
-      <p className="-mt-3 text-muted">As of {formatDate(snapshot.asOf)}</p>
+      <p className="-mt-3 text-muted">Prices from {formatDate(pricesFrom)}</p>
       <Strip
         items={[
           { label: "Worth now", value: formatRupees(total.current) },
           { label: "Invested", value: formatRupees(total.invested) },
-          { label: "Gain", value: formatRupees(total.gain) },
+          { label: "Gain", value: formatGain(total.gain) },
           { label: "Gain %", value: formatPercent(total.gainPercent) },
         ]}
       />
-      <FundTable holdings={snapshot.holdings} total={total.current} />
+      {!lastRefresh && (
+        <p className="panel">
+          Returns and growth need public price data. <Link href="/data" className="text-link underline">Refresh it on the Data page</Link>.
+        </p>
+      )}
+      <section className="panel flex flex-col gap-3">
+        <h2 className="text-[15px] font-semibold">Growth</h2>
+        {points.length > 1 ? (
+          <LineChart
+            dates={points.map((point) => point.date)}
+            series={[
+              { name: "Worth", values: points.map((point) => point.worth) },
+              { name: "Invested", values: points.map((point) => point.invested) },
+            ]}
+          />
+        ) : (
+          <p className="text-muted">
+            Your growth starts from {formatDate(points[0].date)}, your first upload. The chart appears once there is a newer price.
+          </p>
+        )}
+      </section>
+      <FundTable holdings={holdings} total={total.current} funds={funds} />
     </>
   );
 }
 
-function FundTable({ holdings, total }: { holdings: SnapshotHolding[]; total: number }) {
+type FundTableProps = { holdings: SnapshotHolding[]; total: number; funds: Map<string, FundData> };
+
+function FundTable({ holdings, total, funds }: FundTableProps) {
   const sorted = [...holdings].sort((a, b) => b.currentValue - a.currentValue);
   const share = (h: SnapshotHolding) => (total > 0 ? (h.currentValue / total) * 100 : 0);
   const largest = Math.max(...sorted.map(share), 1);
@@ -66,51 +93,54 @@ function FundTable({ holdings, total }: { holdings: SnapshotHolding[]; total: nu
     <section className="panel flex flex-col gap-2">
       <h2 className="text-[15px] font-semibold">Funds</h2>
       <div className="overflow-x-auto">
-        <table className="data-table min-w-[960px]">
+        <table className="data-table min-w-[880px]">
           <thead>
             <tr>
               <th scope="col">Fund</th>
-              <th scope="col" className="num">Units</th>
-              <th scope="col" className="num">Average cost</th>
-              <th scope="col" className="num">Price</th>
               <th scope="col" className="num">Invested</th>
               <th scope="col" className="num">Worth</th>
               <th scope="col" className="num">Share</th>
-              <th scope="col" className="num">Gain</th>
+              <th scope="col" className="num">Your gain</th>
+              <th scope="col" className="num">Fund, 3 years</th>
+              <th scope="col" className="num">Fund, 5 years</th>
             </tr>
           </thead>
           <tbody>
-            {sorted.map((h, i) => (
-              <tr key={`${h.schemeCode}-${i}`}>
-                <th scope="row">
-                  {h.fundName}
-                  <div className="text-xs font-normal text-muted">{shortCategory(h.category)}</div>
-                </th>
-                <td className="num">{formatNumber(h.quantity)}</td>
-                <td className="num">{formatNumber(h.averageCost)}</td>
-                <td className="num">{formatNumber(h.lastPrice)}</td>
-                <td className="num">{formatRupees(h.investedValue)}</td>
-                <td className="num">{formatRupees(h.currentValue)}</td>
-                <td className="num">
-                  <div className="flex items-center justify-end gap-2">
-                    {share(h).toFixed(1)}%
-                    <span aria-hidden className="h-1.5 w-15 rounded-full bg-track">
-                      <span
-                        className="block h-full rounded-full bg-chart"
-                        style={{ width: `${(share(h) / largest) * 100}%` }}
-                      />
-                    </span>
-                  </div>
-                </td>
-                <td className="num">{formatPercent(summarise([h]).gainPercent)}</td>
-              </tr>
-            ))}
+            {sorted.map((h, i) => {
+              const stats = fundStats(funds.get(h.schemeCode));
+              return (
+                <tr key={`${h.schemeCode}-${i}`}>
+                  <th scope="row">
+                    <Link href={`/funds/${h.schemeCode}`} className="hover:text-link hover:underline">
+                      {h.fundName}
+                    </Link>
+                    <div className="text-xs font-normal text-muted">{shortCategory(h.category)}</div>
+                  </th>
+                  <td className="num">{formatRupees(h.investedValue)}</td>
+                  <td className="num">{formatRupees(h.currentValue)}</td>
+                  <td className="num">
+                    <div className="flex items-center justify-end gap-2">
+                      {share(h).toFixed(1)}%
+                      <span aria-hidden className="h-1.5 w-15 rounded-full bg-track">
+                        <span
+                          className="block h-full rounded-full bg-chart"
+                          style={{ width: `${(share(h) / largest) * 100}%` }}
+                        />
+                      </span>
+                    </div>
+                  </td>
+                  <td className="num">{formatPercent(summarise([h]).gainPercent)}</td>
+                  <td className="num">{formatPercent(stats.year3)}</td>
+                  <td className="num">{formatPercent(stats.year5)}</td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
+      <p className="text-[13px] text-muted">
+        3 and 5 years are the fund&apos;s own return per year, not yours. n/a means the fund is too new or has no price history yet.
+      </p>
     </section>
   );
 }
-
-/** "Equity Scheme - Flexi Cap Fund" -> "Flexi Cap Fund" */
-const shortCategory = (category: string) => category.replace(/^[^-]*scheme[^-]*-\s*/i, "");

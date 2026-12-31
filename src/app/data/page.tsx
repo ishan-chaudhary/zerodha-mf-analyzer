@@ -1,8 +1,10 @@
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { today } from "@/services/importHoldings";
+import { localDate } from "@/services/dataStatus";
 import { formatDate } from "../format";
 import { loadPortfolio } from "../loadPortfolio";
+import { FundData } from "./FundData";
+import { RefreshButton } from "./RefreshButton";
 import { UploadForm } from "./UploadForm";
 
 export default function DataPage() {
@@ -10,20 +12,29 @@ export default function DataPage() {
     <>
       <h1 className="text-xl font-semibold">Data</h1>
       <Suspense fallback={<p className="text-muted">Loading your data</p>}>
-        <Uploads />
+        <Data />
       </Suspense>
     </>
   );
 }
 
-async function Uploads() {
+async function Data() {
   await connection(); // today's date and the last upload must be fresh on each visit
-  const { snapshot, problem } = await loadPortfolio();
+  const { portfolio, problem } = await loadPortfolio();
   if (problem) return <p role="alert" className="panel">{problem}</p>;
 
-  const count = snapshot?.holdings.length ?? 0;
-  const lastUpload = snapshot
-    ? `Last upload: ${formatDate(snapshot.asOf)}, ${count} ${count === 1 ? "fund" : "funds"}`
-    : "Nothing uploaded yet";
-  return <UploadForm today={today()} lastUpload={lastUpload} />;
+  const today = localDate(new Date());
+  if (!portfolio) return <UploadForm today={today} lastUpload="Nothing uploaded yet" />;
+
+  const { holdings, uploadedAsOf, funds, lastRefresh } = portfolio;
+  const count = `${holdings.length} ${holdings.length === 1 ? "fund" : "funds"}`;
+  return (
+    <>
+      <RefreshButton
+        last={lastRefresh ? `Last refresh: ${formatDate(localDate(lastRefresh.finishedAt))}` : "Fund data has not been refreshed yet"}
+      />
+      <UploadForm today={today} lastUpload={`Last upload: ${formatDate(uploadedAsOf)}, ${count}`} />
+      <FundData codes={[...new Set(holdings.map((h) => h.schemeCode))]} funds={funds} lastRefresh={lastRefresh} />
+    </>
+  );
 }

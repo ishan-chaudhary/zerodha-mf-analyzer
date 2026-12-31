@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { getDb } from "@/db/client";
 import { ImportError } from "@/importers/readSheet";
 import { confirmImport, findSchemes, previewImport, type ConfirmInput, type Preview } from "@/services/importHoldings";
+import { refresh } from "@/services/refresh";
 import type { Scheme } from "@/sources/amfi";
 import { DATABASE_DOWN } from "../loadPortfolio";
 import { MAX_FILE_BYTES, TOO_LARGE } from "./limits";
@@ -19,6 +20,14 @@ export async function previewUpload(form: FormData): Promise<ActionResult<Previe
     const bytes = new Uint8Array(await file.arrayBuffer());
     const readColumnsAgain = form.get("readColumnsAgain") === "yes";
     return previewImport({ name: file.name, bytes }, { db: await getDb() }, { readColumnsAgain });
+  });
+}
+
+export async function refreshNow(): Promise<ActionResult<{ problems: number }>> {
+  return run(async () => {
+    const { problems } = await refresh({ db: await getDb() });
+    revalidatePath("/", "layout");
+    return { problems: problems.length };
   });
 }
 
@@ -40,7 +49,7 @@ async function run<T>(work: () => Promise<T>): Promise<ActionResult<T>> {
   } catch (error) {
     if (error instanceof ImportError) return { ok: false, message: error.message };
     if (error instanceof MongoServerSelectionError) return { ok: false, message: DATABASE_DOWN };
-    console.error("Upload failed:", error);
-    return { ok: false, message: "Something went wrong. Nothing was saved." };
+    console.error("Data action failed:", error);
+    return { ok: false, message: "Something went wrong. Your saved data is unchanged." };
   }
 }

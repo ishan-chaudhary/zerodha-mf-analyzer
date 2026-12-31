@@ -35,7 +35,7 @@ test("stores history with AMFI's newer price on the end", async () => {
   const run = await refresh(deps());
   expect(run.problems).toEqual([]);
   expect((await getFundData(t.db, [FLEXI])).get(FLEXI)).toMatchObject({
-    prices: [...history, { date: "2026-12-29", nav: 95.6164 }], details, isGrowth: true,
+    prices: [...history, { date: "2026-12-29", nav: 95.6164 }], details, isGrowth: true, historyTo: "2026-12-24",
   });
   expect((await latestRefresh(t.db))?.problems).toEqual([]);
 });

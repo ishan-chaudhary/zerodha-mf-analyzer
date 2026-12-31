@@ -21,7 +21,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="flex min-h-screen flex-col md:flex-row">
         <SideMenu>
           <Suspense>
-            <HoldingsDate />
+            <PriceDate />
           </Suspense>
         </SideMenu>
         <main className="flex min-w-0 flex-1 flex-col gap-3.5 p-5">{children}</main>
@@ -30,13 +30,13 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   );
 }
 
-async function HoldingsDate() {
+async function PriceDate() {
   await connection();
-  const { snapshot } = await loadPortfolio();
-  if (!snapshot) return null;
+  const { portfolio } = await loadPortfolio();
+  if (!portfolio) return null;
   return (
     <p className="px-3.5 text-[13px] text-muted max-md:ml-auto md:mt-auto">
-      Holdings from {formatDate(snapshot.asOf)}
+      Prices: {formatDate(portfolio.pricesFrom)}
     </p>
   );
 }

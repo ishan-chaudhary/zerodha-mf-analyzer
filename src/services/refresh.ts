@@ -67,8 +67,9 @@ export async function refresh({
   // Two different sites, so these can run side by side.
   await Promise.all([
     forEachFund("Price history", everHeld, async ({ schemeCode }) => {
-      await addPrices(db, schemeCode, await loadPrices(schemeCode));
-      await updateFund(db, schemeCode, { historyAt: new Date() });
+      const prices = await loadPrices(schemeCode);
+      await addPrices(db, schemeCode, prices);
+      await updateFund(db, schemeCode, { historyTo: prices.at(-1)?.date });
     }),
     forEachFund("Costs and size", heldNow, async ({ schemeCode, isin }) => {
       const details = await loadDetails(isin);

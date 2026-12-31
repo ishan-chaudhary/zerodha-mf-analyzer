@@ -19,6 +19,7 @@ A private mutual fund tracker that runs on your own computer.
 ## Scripts
 
 - `pnpm dev`: run the app
+- `pnpm refresh`: download fresh prices and fund details, the same as "Refresh now" on the Data page
 - `pnpm test`: run the tests (no internet or Gemini key needed after the first run, which downloads a test database)
 - `pnpm typecheck`, `pnpm lint`, `pnpm build`: checks
 

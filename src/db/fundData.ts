@@ -8,8 +8,8 @@ export type FundData = {
   prices: Price[];
   details?: FundDetails;
   isGrowth?: boolean;
-  /** When the full price history last arrived. */
-  historyAt?: Date;
+  /** The last day in the price history. AMFI's own price in `prices` is often a few days newer. */
+  historyTo?: string;
 };
 
 export type RefreshRun = {

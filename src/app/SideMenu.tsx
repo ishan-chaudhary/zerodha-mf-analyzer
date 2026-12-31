@@ -1,8 +1,5 @@
-"use client";
-
-import Link from "next/link";
-import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
+import { ActiveMenuLink, MenuLink } from "./MenuLink";
 
 const LINKS = [
   { href: "/", label: "Portfolio" },
@@ -10,19 +7,14 @@ const LINKS = [
 ];
 
 export function SideMenu({ children }: { children: ReactNode }) {
-  const pathname = usePathname();
   return (
     <nav aria-label="Main" className="flex flex-wrap items-center gap-1 border-line p-3 max-md:border-b md:w-52 md:flex-col md:flex-nowrap md:items-stretch md:border-r md:py-5">
       <span className="px-3.5 text-base font-semibold md:pb-3.5">My funds</span>
-      {LINKS.map(({ href, label }) => (
-        <Link
-          key={href}
-          href={href}
-          aria-current={pathname === href ? "page" : undefined}
-          className="flex min-h-11 items-center rounded-md px-3.5 font-medium text-muted hover:text-ink aria-[current=page]:bg-raised aria-[current=page]:font-semibold aria-[current=page]:text-ink"
-        >
-          {label}
-        </Link>
+      {LINKS.map((link) => (
+        // The address of a fund page isn't known until it is visited, so highlighting waits for it.
+        <Suspense key={link.href} fallback={<MenuLink {...link} />}>
+          <ActiveMenuLink {...link} />
+        </Suspense>
       ))}
       {children}
     </nav>
