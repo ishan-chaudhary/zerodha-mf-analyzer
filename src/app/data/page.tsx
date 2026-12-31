@@ -34,7 +34,7 @@ async function Data() {
         last={lastRefresh ? `Last refresh: ${formatDate(localDate(lastRefresh.finishedAt))}` : "Fund data has not been refreshed yet"}
       />
       <UploadForm today={today} lastUpload={`Last upload: ${formatDate(uploadedAsOf)}, ${count}`} />
-      <FundData codes={[...new Set(holdings.map((h) => h.schemeCode))]} funds={funds} lastRefresh={lastRefresh} />
+      <FundData names={new Map(holdings.map((h) => [h.schemeCode, h.fundName]))} funds={funds} lastRefresh={lastRefresh} />
     </>
   );
 }

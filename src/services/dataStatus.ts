@@ -17,17 +17,29 @@ export function dataStatus(codes: string[], funds: Map<string, FundData>, run: R
       return (fund && dateOf(fund)) || [];
     });
     const failed = run?.problems.filter((problem) => problem.source === data) ?? [];
-    const missing = codes.length - dates.length;
+    const missing = codes.filter((code) => {
+      const fund = funds.get(code);
+      return !fund || !dateOf(fund);
+    });
 
     let status = "Up to date";
     if (!run) status = "Not refreshed yet";
     else if (failed.some((problem) => problem.fund === null)) status = "Last refresh failed";
     else if (failed.length > 0) status = `Last refresh failed for ${failed.length}`;
     else if (due) status = "Refresh due";
-    else if (missing > 0) status = `${missing} missing`;
+    else if (missing.length > 0) status = `${missing.length} missing`;
 
     // The oldest date, so nothing looks fresher than it is.
-    return { data, source, covered: dates.length, asOf: dates.sort()[0] ?? null, status, ok: status === "Up to date" };
+    return {
+      data,
+      source,
+      covered: dates.length,
+      asOf: dates.sort()[0] ?? null,
+      status,
+      ok: status === "Up to date",
+      /** Codes of the funds the source doesn't have. Empty while a failed or overdue refresh could be the reason. */
+      missing: status.endsWith("missing") ? missing : [],
+    };
   });
 }
 
