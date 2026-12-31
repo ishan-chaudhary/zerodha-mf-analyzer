@@ -3,7 +3,9 @@ import { Suspense } from "react";
 import { localDate } from "@/services/dataStatus";
 import { formatDate } from "../format";
 import { loadPortfolio } from "../loadPortfolio";
+import { fundsNeedingFile, stockListStatus } from "@/services/stockLists";
 import { FundData } from "./FundData";
+import { NeedsFile } from "./NeedsFile";
 import { RefreshButton } from "./RefreshButton";
 import { UploadForm } from "./UploadForm";
 
@@ -33,8 +35,9 @@ async function Data() {
       <RefreshButton
         last={lastRefresh ? `Last refresh: ${formatDate(localDate(lastRefresh.finishedAt))}` : "Fund data has not been refreshed yet"}
       />
+      <NeedsFile funds={fundsNeedingFile(holdings, funds, lastRefresh)} />
       <UploadForm today={today} lastUpload={`Last upload: ${formatDate(uploadedAsOf)}, ${count}`} />
-      <FundData names={new Map(holdings.map((h) => [h.schemeCode, h.fundName]))} funds={funds} lastRefresh={lastRefresh} />
+      <FundData names={new Map(holdings.map((h) => [h.schemeCode, h.fundName]))} funds={funds} lastRefresh={lastRefresh} stockLists={stockListStatus(holdings, funds, lastRefresh)} />
     </>
   );
 }

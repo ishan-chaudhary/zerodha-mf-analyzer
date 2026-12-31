@@ -6,9 +6,10 @@ import { getDb } from "@/db/client";
 import { ImportError } from "@/importers/readSheet";
 import { confirmImport, findSchemes, previewImport, type ConfirmInput, type Preview } from "@/services/importHoldings";
 import { refresh } from "@/services/refresh";
+import { importStockLists } from "@/services/stockLists";
 import type { Scheme } from "@/sources/amfi";
 import { DATABASE_DOWN } from "../loadPortfolio";
-import { MAX_FILE_BYTES, TOO_LARGE } from "./limits";
+import { MAX_FILE_BYTES, MAX_STOCK_FILE_BYTES, STOCK_FILE_TOO_LARGE, TOO_LARGE } from "./limits";
 
 export type ActionResult<T> = { ok: true; data: T } | { ok: false; message: string };
 
@@ -20,6 +21,18 @@ export async function previewUpload(form: FormData): Promise<ActionResult<Previe
     const bytes = new Uint8Array(await file.arrayBuffer());
     const readColumnsAgain = form.get("readColumnsAgain") === "yes";
     return previewImport({ name: file.name, bytes }, { db: await getDb() }, { readColumnsAgain });
+  });
+}
+
+export async function uploadStockLists(form: FormData): Promise<ActionResult<{ saved: string[]; asOf: string }>> {
+  return run(async () => {
+    const file = form.get("file");
+    if (!(file instanceof File) || file.size === 0) throw new ImportError("Choose a portfolio file.");
+    if (file.size > MAX_STOCK_FILE_BYTES) throw new ImportError(STOCK_FILE_TOO_LARGE);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const result = await importStockLists({ name: file.name, bytes }, { db: await getDb() });
+    revalidatePath("/", "layout");
+    return result;
   });
 }
 

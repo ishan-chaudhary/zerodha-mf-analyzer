@@ -28,3 +28,11 @@ export function priceSource(holdings: { priceDate: string; fromFile: boolean }[]
 
 /** "Equity Scheme - Flexi Cap Fund" -> "Flexi Cap Fund" */
 export const shortCategory = (category: string) => category.replace(/^[^-]*scheme[^-]*-\s*/i, "");
+
+/** "Tata ELSS - Tax Saver Fund - Direct Plan" -> "Tata ELSS", for tight places. */
+export const shortFundName = (name: string) =>
+  name.replace(/\s*-?\s*\b(direct|regular)\b.*$/i, "").replace(/\s*-?\s*tax saver/i, "").replace(/\s+fund$/i, "").trim() || name;
+
+const month = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
+/** "2026-11-30" -> "November 2026" */
+export const formatMonth = (isoDate: string) => month.format(new Date(isoDate));

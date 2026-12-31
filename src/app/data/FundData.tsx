@@ -1,14 +1,21 @@
 import type { FundData as Fund, RefreshRun } from "@/db/fundData";
 import { dataStatus } from "@/services/dataStatus";
+import type { stockListStatus } from "@/services/stockLists";
 import { formatDate } from "../format";
 
 // AMFI's official list of yearly costs, for every fund house. It has no fund sizes.
 const AMFI_COSTS = "https://www.amfiindia.com/ter-of-mf-schemes";
 
-type Props = { names: Map<string, string>; funds: Map<string, Fund>; lastRefresh: RefreshRun | null };
+type Props = {
+  names: Map<string, string>;
+  funds: Map<string, Fund>;
+  lastRefresh: RefreshRun | null;
+  stockLists: ReturnType<typeof stockListStatus>;
+};
 
-export function FundData({ names, funds, lastRefresh }: Props) {
-  const rows = dataStatus([...names.keys()], funds, lastRefresh);
+export function FundData({ names, funds, lastRefresh, stockLists }: Props) {
+  const sources = dataStatus([...names.keys()], funds, lastRefresh);
+  const rows = [...sources.map((row) => ({ ...row, total: names.size })), stockLists];
   const problems = lastRefresh?.problems ?? [];
   return (
     <section className="panel flex flex-col gap-3">
@@ -29,7 +36,7 @@ export function FundData({ names, funds, lastRefresh }: Props) {
               <tr key={row.data}>
                 <th scope="row">{row.data}</th>
                 <td>{row.source}</td>
-                <td className="num">{row.covered} of {names.size}</td>
+                <td className="num">{row.covered} of {row.total}</td>
                 <td>{row.asOf ? formatDate(row.asOf) : "n/a"}</td>
                 <td className={`font-semibold ${row.ok ? "text-on-keep" : "text-on-review"}`}>{row.status}</td>
               </tr>
@@ -37,7 +44,7 @@ export function FundData({ names, funds, lastRefresh }: Props) {
           </tbody>
         </table>
       </div>
-      {rows.filter((row) => row.missing.length > 0).map((row) => (
+      {sources.filter((row) => row.missing.length > 0).map((row) => (
         <p key={row.data} className="text-[13px] text-muted">
           {row.source} has no {row.data.toLowerCase()} for {row.missing.map((code) => names.get(code)).join(", ")}.
           {row.data === "Costs and size" && (

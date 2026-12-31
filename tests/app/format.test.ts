@@ -1,4 +1,12 @@
-import { formatDate, formatNumber, formatPercent, formatRupees, priceSource } from "@/app/format";
+import { formatDate, formatNumber, formatPercent, formatRupees, priceSource, shortFundName } from "@/app/format";
+
+test("shortens fund names", () => {
+  expect(shortFundName("HDFC MID CAP FUND - DIRECT PLAN - GROWTH")).toBe("HDFC MID CAP");
+  expect(shortFundName("Tata ELSS - Tax Saver Fund")).toBe("Tata ELSS");
+  expect(shortFundName("Mirae Asset ELSS Tax Saver Fund - Direct Plan")).toBe("Mirae Asset ELSS");
+  expect(shortFundName("UTI Nifty Midsmallcap 400 Momentum Quality 100 Index Fund")).toBe("UTI Nifty Midsmallcap 400 Momentum Quality 100 Index");
+  expect(shortFundName("Fund")).toBe("Fund");
+});
 
 test("rupees use Indian grouping", () => {
   expect(formatRupees(1435154.58)).toBe("₹14,35,155");

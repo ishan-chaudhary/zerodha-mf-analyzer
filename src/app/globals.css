@@ -18,6 +18,15 @@
   --color-on-action: #0b2228;
   --color-keep: #17352b;
   --color-on-keep: #86ddb5;
+  --color-needs: #2b1d14;
+  --color-needs-edge: #7a4a2b;
+  --color-on-needs: #e3cfc2;
+  /* Overlap grid, low to high: under 10%, then from 10, 20, 30 and 50%. */
+  --color-heat-0: #1d2b31;
+  --color-heat-1: #1f424c;
+  --color-heat-2: #225b69;
+  --color-heat-3: #267686;
+  --color-heat-4: #7fdceb;
   --color-review: #45260f;
   --color-on-review: #ffb585;
 
