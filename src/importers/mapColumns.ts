@@ -147,8 +147,11 @@ async function askModel(sheet: Sheet, llm: LanguageModel): Promise<ColumnMapping
       // The SDK retries by itself, with growing pauses, when the failure looks temporary: network
       // trouble, a busy server or a rate limit. The default is 2 retries.
       maxRetries: 2,
-      // Give up after 30 seconds in total so the upload screen can't hang.
-      timeout: 30_000,
+      // `timeout` takes a number of milliseconds, or an object. `totalMs` is the budget for the whole
+      // call, retries included, so the upload screen can't hang. A normal reply takes a
+      // second or two, so 30 seconds leaves room for retries. Each HTTP attempt is logged by the
+      // fetch wrapper in src/agent/model.ts, so a retry shows up in the server log.
+      timeout: { totalMs: 30_000 },
 
       // There is no `tools` option here. Tools are functions the model can ask us to run, and they
       // are what turn a single call like this into an agent that loops: ask, run a tool, send back

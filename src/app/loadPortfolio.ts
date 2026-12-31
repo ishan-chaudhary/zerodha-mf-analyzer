@@ -5,7 +5,7 @@ import { getDb } from "@/db/client";
 import { latestSnapshot, type Snapshot } from "@/db/snapshots";
 
 export const DATABASE_DOWN =
-  "MongoDB is not running. Start it with: brew services start mongodb-community";
+  "MongoDB is not running. Open Docker, then run: docker start mongodb";
 
 /**
  * The latest holdings, or a message to show if the database can't be reached. The menu and the page
