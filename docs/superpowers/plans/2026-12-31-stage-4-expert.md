@@ -53,3 +53,7 @@ Asked for by the user while stage 4 was being built. It replaces the agent class
 - Verdicts arrive one by one through `elementStream`. Each is checked before it is sent. The model's unchecked text never leaves the server.
 - At most two corrections. Each names the fund and the true comparison.
 - The routes refuse requests from other websites, which server actions do by themselves.
+
+## Change after the review: code writes the sentences
+
+The review showed that checking free text with patterns lets false sentences through ("costs the most") and refuses true ones. Now the model returns choices, and `checks.ts` writes the text. Small gaps count as "about the same": 0.5 points a year for returns, 0.1 for cost. The model may add one note without claims, shown as unchecked.

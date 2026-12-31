@@ -1,255 +1,382 @@
 import { z } from "zod";
-import { MEASURES, type FundFacts } from "@/services/fundFacts";
+import { shortFundName } from "@/app/format";
+import type { Review, SavedVerdict } from "@/db/reviews";
+import { MEASURES, type Figure, type FundFacts } from "@/services/fundFacts";
 
 /**
- * What the expert must hand in, and the checks it has to pass.
+ * What the expert must hand in, and how that becomes something you can read.
  *
- * WHY THIS FILE EXISTS
- * A language model writes what sounds likely. Mostly that is what the tools told it, but now and then
- * a digit changes, or one fund's cost lands on another. You can't prompt that away. So the expert
- * must say which figure each number is, and plain code looks that figure up again. Nothing here calls
- * a model, which also makes it easy to test.
+ * WHY THE MODEL DOESN'T WRITE THE SENTENCES
+ * A language model writes what sounds likely. It copies "11.92 against 11.80" correctly and still
+ * calls it lower, or names the second most expensive fund as the most expensive. Checking free text
+ * for that doesn't work: there are too many ways to say the same thing.
+ *
+ * So the work is split. The model does what it is good at: understanding a question, and deciding
+ * which figures matter. It hands in choices such as { kind: "highest", metric: "cost" }. Code looks
+ * the figures up, compares them and writes the sentence. This is a common way to use an LLM where
+ * mistakes are costly: let it pick from things that are true, instead of stating things itself.
  *
  * Schemas are explained in src/importers/mapColumns.ts. The `.describe()` texts are part of the prompt.
  */
-export const quoteSchema = z.object({
-  metric: z
-    .enum([...MEASURES, "overlap"])
-    .describe("Which figure this is. year1, year3 and year5 are yearly returns. history is the years of prices."),
-  value: z.number().describe("The fund's own figure, copied exactly from a tool"),
-  comparedWith: z
-    .enum(["similar funds", "index fund", "nothing"])
-    .describe("What the figure is compared with. Always 'nothing' for overlap, volatility, largestFall, share and history"),
-  comparedValue: z.number().nullable().describe("The other figure, copied exactly from a tool, or null when compared with nothing"),
-  otherFund: z.string().nullable().describe("For overlap: the schemeCode of the other fund. Otherwise null"),
-});
-export type Quote = z.infer<typeof quoteSchema>;
+const METRICS = [...MEASURES, "overlap"] as const;
+type Metric = (typeof METRICS)[number];
+const metricSchema = z
+  .enum(METRICS)
+  .describe("year1, year3 and year5 are yearly returns. cost is the yearly cost. history is the years of prices. share is the part of the portfolio");
+const comparedWithSchema = z.enum(["similar funds", "index fund"]).describe("What to compare with. Use 'similar funds' unless the user asks about the index fund");
 
 export const VERDICTS = ["keep", "watch", "review", "not enough data"] as const;
 
 export const verdictSchema = z.object({
   schemeCode: z.string(),
-  verdict: z.enum(VERDICTS),
-  summary: z.string().describe("One or two short sentences in plain English saying why. No numbers here: they go in reasons"),
-  reasons: z.array(quoteSchema).describe("One to four figures that led to the verdict, the most important first"),
-  wouldChange: z.string().describe("One short sentence: what would change this verdict"),
+  verdict: z.enum(VERDICTS).describe("One of the fund's possibleVerdicts"),
+  reasons: z
+    .array(z.object({ metric: metricSchema, comparedWith: comparedWithSchema, otherFund: z.string().nullable().describe("For overlap: the schemeCode of the other fund. Otherwise null") }))
+    .describe("Up to three figures that led to the verdict. The app adds the values"),
 });
-export type Verdict = z.infer<typeof verdictSchema>;
+export type VerdictPick = z.infer<typeof verdictSchema>;
+
+const pointSchema = z.object({
+  kind: z
+    .enum(["figure", "highest", "lowest", "ahead", "behind", "verdict"])
+    .describe(
+      "figure: state the metric of each fund, or the overlap of exactly two funds. highest or lowest: which fund has it. ahead or behind: which funds do better or worse than similar funds (for cost: cheaper or dearer). verdict: the verdict of the last review and why",
+    ),
+  metric: metricSchema,
+  schemeCodes: z.array(z.string()).describe("The funds this is about. Empty means all the user's funds"),
+  comparedWith: comparedWithSchema,
+});
+export type Point = z.infer<typeof pointSchema>;
 
 export const answerSchema = z.object({
-  answer: z.string().describe("The answer in a few short sentences of plain English, without Markdown"),
-  quotes: z
-    .array(quoteSchema.extend({ schemeCode: z.string().describe("The fund this figure belongs to") }))
-    .describe("Every figure used in the answer. Empty if it uses none"),
+  points: z.array(pointSchema).describe("What to tell the user, the most important first. One to four. Empty when the question isn't about their funds"),
+  note: z
+    .string()
+    .describe("One short sentence to add, or an empty string. No numbers, no comparisons, no judgement and no advice: those come from points"),
 });
-export type Answer = z.infer<typeof answerSchema>;
+export type AnswerPick = z.infer<typeof answerSchema>;
 
-/** A quote after checking: the exact stored numbers, the date they are from, and the name of `otherFund`. */
-export type CheckedQuote = Quote & { asOf: string | null; otherName: string | null };
+/** One figure behind a verdict or an answer, straight from the facts. */
+export type CheckedQuote = {
+  metric: Metric;
+  value: number;
+  comparedWith: "similar funds" | "index fund" | "nothing";
+  comparedValue: number | null;
+  /** For overlap: the other fund. */
+  otherFund: string | null;
+  otherName: string | null;
+  asOf: string | null;
+};
+type FundQuote = CheckedQuote & { schemeCode: string; name: string };
 
 export const HIGH_OVERLAP = 50;
-const DEARER_BY = 0.1; // percentage points a year. Less than this is no reason to switch funds.
 
-/** Checks one verdict against the facts. `problems` are written for the model, so it can fix them. */
-export function checkVerdict(verdict: Verdict, fund: FundFacts, all: FundFacts[]) {
-  const { reasons, problems } = checkQuotes(verdict.reasons, fund);
-  const ruled = ruleProblem(verdict, fund);
-  if (ruled) problems.push(ruled);
-  const unsaid = weakPoints(fund).filter((metric) => !verdict.reasons.some((reason) => reason.metric === metric));
-  if (unsaid.length > 0) {
-    problems.push(`${fund.name}: leaves out a weak point. Add ${unsaid.join(" and ")} to the reasons, with its comparison, and mention it in the summary.`);
-  }
-
-  const known = [...figuresOf(fund), ...fund.overlaps.map((other) => other.percent)];
-  const inText = [
-    ...unknownNumbers(`${verdict.summary} ${verdict.wouldChange}`, known, all),
-    ...wrongWords(verdict.summary, [fund]), // not wouldChange, which says what isn't so yet
-  ];
-  problems.push(...inText.map((problem) => `${fund.name}: ${problem}`));
-  if (inText.length > 0) problems.push(`${fund.name}: ${comparisons(fund)}`);
-  return { reasons, problems };
-}
-
-/** Checks an answer to a question. It may use its own quotes, and numbers from the question. */
-export function checkAnswer({ answer, quotes }: Answer, all: FundFacts[], question: string) {
-  const problems: string[] = [];
-  const checked = quotes.flatMap(({ schemeCode, ...quote }) => {
-    const fund = all.find((f) => f.schemeCode === schemeCode);
-    if (!fund) {
-      problems.push(`There is no fund with schemeCode ${schemeCode}.`);
-      return [];
-    }
-    const result = checkQuotes([quote], fund);
-    problems.push(...result.problems);
-    return result.reasons.map((reason) => ({ ...reason, schemeCode }));
-  });
-  const known = [...checked.flatMap((quote) => [quote.value, quote.comparedValue ?? quote.value]), ...numbersIn(question, all).map(Number)];
-  problems.push(...unknownNumbers(answer, known, all));
-  const quoted = all.filter((fund) => checked.some((quote) => quote.schemeCode === fund.schemeCode));
-  problems.push(...wrongWords(answer, quoted));
-  return { quotes: checked, problems };
-}
-
-function checkQuotes(quotes: Quote[], fund: FundFacts) {
-  const problems: string[] = [];
-  const reasons = quotes.flatMap((quote): CheckedQuote[] => {
-    const { metric, value, comparedValue, otherFund } = quote;
-    const wrong = (what: string) => {
-      problems.push(`${fund.name}: ${what}`);
-      return [];
-    };
-
-    if (metric === "overlap") {
-      const other = fund.overlaps.find((o) => o.schemeCode === otherFund);
-      if (!other) return wrong(`there is no overlap figure with fund ${otherFund}. otherFund must be a schemeCode from getOverlap.`);
-      if (!matches(value, other.percent)) return wrong(`the overlap with ${other.name} is not ${value}.`);
-      return [{ metric, value: other.percent, comparedWith: "nothing", comparedValue: null, otherFund, otherName: other.name, asOf: other.asOf }];
-    }
-
-    const figure = fund.measures[metric];
-    // The one figure that is always below zero is often written as "a fall of 20%".
-    const same = figure.value !== null && (matches(value, figure.value) || (metric === "largestFall" && matches(-value, figure.value)));
-    if (!same) return wrong(`${metric} is not ${value}. The data says ${figure.value ?? "nothing, so leave it out"}.`);
-
-    // The right figure under the wrong label is easy to put right.
-    const isIndexFund = figure.similar === null && comparedValue !== null && figure.indexFund !== null && matches(comparedValue, figure.indexFund);
-    const comparedWith = isIndexFund ? "index fund" : quote.comparedWith;
-    const stored = { "similar funds": figure.similar, "index fund": figure.indexFund, nothing: null }[comparedWith];
-    const noneToCompare = stored === null && comparedValue === null;
-    if (comparedWith !== "nothing" && !noneToCompare && (stored === null || comparedValue === null || !matches(comparedValue, stored))) {
-      return wrong(`${metric} of the ${comparedWith} is not ${comparedValue}. The data says ${stored ?? "nothing, so compare it with nothing"}.`);
-    }
-    return [{ metric, value: figure.value!, comparedWith: stored === null ? "nothing" : comparedWith, comparedValue: stored, otherFund: null, otherName: null, asOf: figure.asOf }];
-  });
-  return { reasons, problems };
-}
-
-/** The rules a verdict must follow whatever the model thinks. The prompt has them too. */
-function ruleProblem({ verdict, reasons }: Verdict, fund: FundFacts): string | null {
-  const { year3, year5, cost } = fund.measures;
-  const behind = (against: "similar" | "indexFund") => {
-    const lagging = [year3, year5].flatMap((figure) => {
-      const other = figure[against];
-      return figure.value === null || other === null ? [] : [figure.value < other];
-    });
-    return lagging.length > 0 && lagging.every(Boolean); // in each period there is a figure for
-  };
-  const highOverlap = fund.overlaps.some((other) => other.percent >= HIGH_OVERLAP);
-  const not = (why: string) => `${fund.name} can't be ${verdict}: ${why}`;
-
-  if (verdict !== "not enough data" && reasons.length === 0) return `${fund.name} needs at least one reason.`;
-  if (year3.value === null) {
-    if (verdict === "watch" || verdict === "not enough data" || (verdict === "review" && highOverlap)) return null;
-    return not("it has no 3 year return. Use watch or not enough data.");
-  }
-  if (verdict === "not enough data") return year3.similar === null ? null : not("it has a 3 year return and similar funds to compare it with.");
-  if (verdict === "review" && !behind("similar") && !behind("indexFund") && !isDearer(cost) && !highOverlap) {
-    return not("it is not behind over both 3 and 5 years, not clearly dearer, and has no high overlap. Use keep or watch.");
-  }
-  if (verdict === "keep" && highOverlap) return not(`it has an overlap of ${HIGH_OVERLAP}% or more. Use watch or review.`);
-  if (verdict === "keep" && behind("similar")) return not("it is behind similar funds over both 3 and 5 years. Use watch or review.");
-  return null;
-}
-
-/** Where a fund does worse than similar funds, or than its index fund when there are none. */
-function weakPoints({ measures: { year3, year5, cost } }: FundFacts): string[] {
-  const behind = ({ value, similar, indexFund }: FundFacts["measures"]["year3"]) => {
-    const other = similar ?? indexFund;
-    return value !== null && other !== null && value < other;
-  };
-  return [behind(year3) && "year3", behind(year5) && "year5", isDearer(cost) && "cost"].filter((metric) => metric !== false);
-}
-
-const isDearer = ({ value, similar }: FundFacts["measures"]["cost"]) =>
-  value !== null && similar !== null && value - similar >= DEARER_BY - 1e-9;
-
-/** The true comparisons in words. A model corrects itself far better when it is told what is right. */
-function comparisons({ measures: { year3, year5, cost } }: FundFacts): string {
-  const said = Object.entries({ "3 year return": year3, "5 year return": year5, cost }).flatMap(([label, { value, similar, indexFund }]) => {
-    const other = similar ?? indexFund;
-    if (value === null) return [`${label} is not known`];
-    if (other === null) return [`${label} has nothing to compare with`];
-    return [`${label} is ${value === other ? "the same as" : value > other ? "higher than" : "lower than"} ${similar === null ? "the index fund" : "similar funds"}`];
-  });
-  return `the data says: ${said.join(", ")}.`;
-}
-
-const figuresOf = (fund: FundFacts) =>
-  Object.values(fund.measures).flatMap(({ value, similar, indexFund }) => [value, similar, indexFund].filter((n) => n !== null));
-
-function unknownNumbers(text: string, known: number[], all: FundFacts[]): string[] {
-  return numbersIn(text, all)
-    .filter((number) => !known.some((n) => matches(Math.abs(Number(number)), Math.abs(n), decimals(number))))
-    .map((number) => `The text says ${number}, which is not in the data it quotes. Remove it or quote the right figure.`);
-}
-
-/** The numbers in a text that claim something. Names, dates, "3 years" and the 50% overlap limit don't. */
-function numbersIn(text: string, all: FundFacts[]): string[] {
-  const names = all.flatMap((fund) => [fund.name, fund.indexFund, fund.similarFunds]).filter((name) => name !== null);
-  const month = "(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*";
-  const rest = [...new Set(names)]
-    .sort((a, b) => b.length - a.length)
-    .reduce((left, name) => left.replaceAll(new RegExp(name.replace(/[^\w\s]/g, "\\$&"), "gi"), " "), text)
-    .replace(/\b(nifty|bse|(?:large|mid|small|micro)(?:mid|small)?cap|momentum|quality)\s?\d+/gi, " ")
-    .replace(new RegExp(`\\b(?:\\d{1,2}\\s+)?${month}\\s+(?:\\d{1,2},?\\s+)?\\d{4}\\b|\\b\\d{4}-\\d{2}-\\d{2}\\b`, "gi"), " ")
-    .replace(/\b[135](?:\s*(?:,|and|or|to|-)\s*[135])*[-\s]*(?:years?|yrs?)\b/gi, " ")
-    .replace(new RegExp(`\\b${HIGH_OVERLAP}\\s?%`, "g"), " ");
-  return (rest.match(/(?<![\w.])-?\d[\d,]*(?:\.\d+)?/g) ?? []).map((number) => number.replaceAll(",", ""));
-}
-
-const HIGHER = "higher|better|ahead|above|beats|beaten|outperforms";
-const LOWER = "lower|worse|behind|below|trails|lags|underperforms";
-const PERIOD = "([135])(?:(?:,| and| or) ([135]))?[- ]years?";
-// Each finds a direction and what it is about. Nothing crosses a comma, a full stop or a second direction.
-const GAP = `(?:(?!\\b(?:${HIGHER}|${LOWER}|costs?)\\b)[^.,;])*?`;
-const CLAIMS = {
-  returns: [`\\b(${HIGHER}|${LOWER}) (?:yearly )?${PERIOD}`, `\\b(${HIGHER}|${LOWER})\\b${GAP}\\b(?:over|for|in|on) (?:the last |both )?${PERIOD}`],
-  returnsFirst: [`${PERIOD} returns? (?:is|are|was|were) (?:\\w+ )?(${HIGHER}|${LOWER})\\b`],
-  cost: [`\\b(higher|lower) (?:yearly )?costs?\\b`, `\\bits (?:yearly )?costs? (?:is|are) (?:\\w+ )?(higher|lower|above|below)\\b`],
-};
+type Standing = "ahead" | "behind" | "about the same" | "cheaper" | "dearer";
 
 /**
- * Finds sentences that get a comparison the wrong way round. A model can copy "11.92 against 11.80"
- * correctly and still call it lower. This can't understand every sentence, but it knows the ways of
- * putting it that the prompt asks for. A claim passes when it is true of one of `funds`.
+ * How a figure compares with another. Small gaps don't count: half a percentage point a year for
+ * returns, 0.1 for cost. Without that, half of all index funds would be "behind", because they all
+ * return nearly the same.
  */
-function wrongWords(text: string, funds: FundFacts[]): string[] {
-  if (funds.length === 0) return [];
+export function standing(metric: "year1" | "year3" | "year5" | "cost", value: number, other: number): Standing {
+  const [gap, enough] = [value - other, metric === "cost" ? 0.1 : 0.5];
+  if (Math.abs(gap) < enough - 1e-9) return "about the same";
+  if (metric === "cost") return gap > 0 ? "dearer" : "cheaper";
+  return gap > 0 ? "ahead" : "behind";
+}
+
+const isComparable = (metric: Metric) => metric === "year1" || metric === "year3" || metric === "year5" || metric === "cost";
+const highOverlaps = (fund: FundFacts) => fund.overlaps.filter((other) => other.percent >= HIGH_OVERLAP);
+
+/** Behind in each of the 3 and 5 year periods that there is a figure for. */
+function isBehind({ measures: { year3, year5 } }: FundFacts, against: "similar" | "indexFund"): boolean {
+  const compared = (["year3", "year5"] as const).flatMap((metric) => {
+    const figure = { year3, year5 }[metric];
+    const other = figure[against];
+    return figure.value === null || other === null ? [] : [standing(metric, figure.value, other)];
+  });
+  return compared.length > 0 && compared.every((result) => result === "behind");
+}
+
+const isDearer = ({ measures: { cost } }: FundFacts) =>
+  cost.value !== null && cost.similar !== null && standing("cost", cost.value, cost.similar) === "dearer";
+
+/** The verdicts that fit the facts. The model picks one of these. */
+export function possibleVerdicts(fund: FundFacts): VerdictPick["verdict"][] {
+  const { year3 } = fund.measures;
+  const overlapping = highOverlaps(fund).length > 0;
+  if (year3.value === null) return overlapping ? ["watch", "review", "not enough data"] : ["watch", "not enough data"];
+  const behind = isBehind(fund, "similar");
+  return VERDICTS.filter((verdict) => {
+    if (verdict === "keep") return !overlapping && !behind;
+    if (verdict === "review") return overlapping || behind || isBehind(fund, "indexFund") || isDearer(fund);
+    if (verdict === "not enough data") return year3.similar === null;
+    return true;
+  });
+}
+
+/** Turns the model's pick for one fund into a verdict to show. `problems` are written for the model. */
+export function verdictFrom({ schemeCode, verdict, reasons }: VerdictPick, fund: FundFacts) {
   const problems: string[] = [];
-  const say = (claim: string) => problems.push(`"${claim.trim()}" is not what the data says. Check what the fund is compared with, and which figure is higher.`);
+  const possible = possibleVerdicts(fund);
+  if (!possible.includes(verdict)) problems.push(`${fund.name} (${schemeCode}) can't be ${verdict}. The figures only allow ${possible.join(" or ")}.`);
 
-  for (const sentence of text.split(/(?<=[.!?])\s+/)) {
-    const [saysSimilar, saysIndex] = [/similar/i.test(sentence), /index fund/i.test(sentence)];
-    const isTrue = (measure: "year1" | "year3" | "year5" | "cost", word: string) =>
-      funds.some(({ measures }) => {
-        const { value, similar, indexFund } = measures[measure];
-        const others = [saysSimilar && similar, saysIndex && indexFund, !saysSimilar && !saysIndex && (similar ?? indexFund)].filter((n) => typeof n === "number");
-        if (value === null) return true; // nothing to check
-        if (others.length === 0) return similar === null && indexFund === null; // compared with something that has no figure
-        return others.some((other) => (new RegExp(`^(${HIGHER})$`, "i").test(word) ? value >= other : value <= other));
-      });
-    const find = (patterns: string[]) => patterns.flatMap((pattern) => [...sentence.matchAll(new RegExp(pattern, "gi"))]);
+  const { summary, metrics } = summarise(fund);
+  const quotes = [
+    ...metrics.map((metric) => quoteOf(fund, metric)),
+    ...highOverlaps(fund).map((other) => quoteOf(fund, "overlap", "similar funds", other.schemeCode)),
+    ...reasons.map((reason) => quoteOf(fund, reason.metric, reason.comparedWith, reason.otherFund)),
+  ].filter((quote) => quote !== null);
+  const unique = quotes.filter((quote, i) => quotes.findIndex((q) => q.metric === quote.metric && q.otherFund === quote.otherFund) === i);
+  const checked: Omit<SavedVerdict, "name" | "facts"> = { schemeCode, verdict, summary, reasons: unique.map(withoutFund), wouldChange: whatWouldChange(fund, verdict) };
+  return { verdict: checked, problems };
+}
 
-    const returns = [
-      ...find(CLAIMS.returns).map(([claim, word, ...years]) => ({ claim, word, years })),
-      ...find(CLAIMS.returnsFirst).map(([claim, first, second, word]) => ({ claim, word, years: [first, second] })),
-    ];
-    for (const { claim, word, years } of returns) {
-      if (!years.filter(Boolean).every((n) => isTrue(`year${n}` as "year3", word))) say(claim);
-    }
-    for (const [claim, word] of find(CLAIMS.cost)) if (!isTrue("cost", word === "above" ? "higher" : word === "below" ? "lower" : word)) say(claim);
+/** A verdict belongs to one fund, so its figures needn't name it. */
+const withoutFund = ({ metric, value, comparedWith, comparedValue, otherFund, otherName, asOf }: FundQuote): CheckedQuote => ({
+  metric, value, comparedWith, comparedValue, otherFund, otherName, asOf,
+});
 
-    const young = /\b(?:less than|under|below) ([135]) years?\b/i.exec(sentence);
-    if (young && !funds.some(({ measures: { history } }) => history.value === null || history.value < Number(young[1]))) say(young[0]);
-    const tooNew = /\btoo new\b(?! (?:for|to have))/i.exec(sentence);
-    if (tooNew && !funds.some(({ measures }) => measures.year3.value === null)) say(tooNew[0]);
+/** One or two sentences on how a fund does, and the metrics they are based on. */
+function summarise(fund: FundFacts): { summary: string; metrics: Metric[] } {
+  const { year3, year5, cost, history } = fund.measures;
+  const sentences: string[] = [];
+  const metrics: Metric[] = [];
+
+  if (year3.value === null) {
+    const tooNew = history.value !== null && history.value < 3;
+    sentences.push(tooNew ? `Too new to judge: ${history.value} years of prices.` : "No 3 year return to judge it on.");
+    metrics.push("history");
+  } else {
+    const against = year3.similar !== null || year5.similar !== null ? "similar" : "indexFund";
+    const periods = (["year3", "year5"] as const).flatMap((metric) => {
+      const figure = fund.measures[metric];
+      const other = figure[against];
+      return figure.value === null || other === null ? [] : [{ metric, result: standing(metric, figure.value, other) }];
+    });
+    const groups = (["ahead", "about the same", "behind"] as const).flatMap((result) => {
+      const years = periods.filter((period) => period.result === result).map((period) => period.metric.slice(4));
+      return years.length > 0 ? [{ result, years: `over ${years.join(" and ")} years` }] : [];
+    });
+    const whom = against === "similar" ? "similar funds" : "its index fund";
+    const [first, ...rest] = groups;
+    sentences.push(
+      first
+        ? `${capital(than(first.result, whom))} ${first.years}${rest.map(({ result, years }) => `, ${result} ${years}`).join("")}.`
+        : cost.similar !== null
+          ? "Too few similar funds with a 3 year return to compare it with."
+          : "No similar funds to compare its returns with.",
+    );
+    metrics.push("year3", ...periods.map((period) => period.metric).filter((metric) => metric !== "year3"));
   }
-  return problems;
+
+  if (cost.value !== null && cost.similar !== null) {
+    const result = standing("cost", cost.value, cost.similar);
+    sentences.push(result === "about the same" ? "Costs about the same as similar funds." : `${capital(result)} than similar funds.`);
+    metrics.push("cost");
+  }
+  for (const other of highOverlaps(fund)) sentences.push(`${other.percent}% the same as ${shortFundName(other.name)}.`);
+  return { summary: sentences.join(" "), metrics };
 }
 
-const decimals = (number: string) => number.split(".")[1]?.length ?? 0;
-
-/** Whether `said` is `stored`, perhaps rounded: 15.5 and 16 both match 15.53, but 15.4 doesn't. */
-function matches(said: number, stored: number, places = decimals(String(said))): boolean {
-  return Math.abs(said - stored) <= 0.5 / 10 ** places + 1e-9;
+function whatWouldChange(fund: FundFacts, verdict: VerdictPick["verdict"]): string {
+  const { year3, history } = fund.measures;
+  if (year3.value === null) {
+    return history.value !== null && history.value < 3 ? "Three years of prices, so that its returns can be compared." : "A 3 year return to compare.";
+  }
+  if (verdict === "keep") return `Falling behind similar funds over both 3 and 5 years, or an overlap of ${HIGH_OVERLAP}% or more with another of your funds.`;
+  const changes = [
+    highOverlaps(fund).length > 0 && `less than ${HIGH_OVERLAP}% overlap with your other funds`,
+    isBehind(fund, "similar") && "catching up with similar funds over 3 or 5 years",
+    !isBehind(fund, "similar") && isBehind(fund, "indexFund") && "catching up with its index fund over 3 or 5 years",
+    isDearer(fund) && "a cost close to that of similar funds",
+  ].filter((change) => change !== false);
+  if (changes.length > 0) return `${capital(changes.join(", or "))}.`;
+  return year3.similar === null ? "Enough similar funds with a 3 year return to compare it with." : "A clear lead or a clear lag over both 3 and 5 years.";
 }
+
+/** Looks a figure up. Null when there is none. */
+function quoteOf(fund: FundFacts, metric: Metric, comparedWith: "similar funds" | "index fund" = "similar funds", otherFund: string | null = null): FundQuote | null {
+  const owner = { schemeCode: fund.schemeCode, name: fund.name };
+  if (metric === "overlap") {
+    const other = fund.overlaps.find((o) => o.schemeCode === otherFund);
+    return other ? { metric, value: other.percent, comparedWith: "nothing", comparedValue: null, otherFund, otherName: other.name, asOf: other.asOf, ...owner } : null;
+  }
+  const figure: Figure = fund.measures[metric];
+  if (figure.value === null) return null;
+  const wanted = comparedWith === "similar funds" ? figure.similar : figure.indexFund;
+  const [label, value] = wanted !== null ? [comparedWith, wanted] : figure.similar !== null ? (["similar funds", figure.similar] as const) : (["index fund", figure.indexFund] as const);
+  return { metric, value: figure.value, comparedWith: value === null ? "nothing" : label, comparedValue: value, otherFund: null, otherName: null, asOf: figure.asOf, ...owner };
+}
+
+/** Turns the points the model picked into sentences and the figures behind them. */
+export function answerFrom({ points, note }: AnswerPick, all: FundFacts[], lastReview: Review | null) {
+  const problems: string[] = [];
+  const sentences: string[] = [];
+  const quotes: FundQuote[] = [];
+
+  for (const point of points) {
+    const unknown = point.schemeCodes.filter((code) => !all.some((fund) => fund.schemeCode === code));
+    if (unknown.length > 0) {
+      problems.push(`There is no fund with schemeCode ${unknown.join(", ")}. Use listFunds.`);
+      continue;
+    }
+    const isAll = point.schemeCodes.length === 0;
+    const written = write(point, isAll ? all : all.filter((fund) => point.schemeCodes.includes(fund.schemeCode)), isAll, lastReview);
+    if (typeof written === "string") {
+      problems.push(written);
+      continue;
+    }
+    sentences.push(...written.sentences);
+    quotes.push(...written.quotes);
+  }
+
+  const trimmed = note.trim();
+  const kept = trimmed && !CLAIM.test(trimmed) ? trimmed : null; // a lost note does no harm, a wrong one does
+  if (sentences.length === 0 && !kept && problems.length === 0) problems.push("The answer is empty, or its note makes a claim. Put figures and comparisons in points.");
+  return {
+    answer: [...new Set(sentences)].join("\n"),
+    note: kept,
+    quotes: quotes.filter((quote, i) => quotes.findIndex((q) => JSON.stringify(q) === JSON.stringify(quote)) === i),
+    problems,
+  };
+}
+
+/** What a note may not contain: figures, comparisons, judgements and advice. "3 years" is fine. */
+const CLAIM = new RegExp(
+  [
+    "\\d(?! years?\\b)", "%", "per ?cent",
+    "\\b(?:more|most|less|least|than|best|worst|top|above|below|ahead|behind|equal|same|only fund|good|great|well|poor(?:ly)?|bad(?:ly)?|strong(?:ly)?|weak(?:ly)?|excellent|safe|risky|expensive|cheap|dear|high|low|large|small)(?:er|est)?\\b",
+    "\\b(?:better|worse|worst|beat\\w*|lag\\w*|trail\\w*|(?:out|under)perform\\w*|exceed\\w*|r[io]se\\w*|fell|fall\\w*|gain\\w*|los[et]\\w*|grew|doubl\\w*)\\b",
+    "\\b(?:should|must|buy|sell|switch|invest more|recommend\\w*|will|expect\\w*)\\b",
+  ].join("|"),
+  "i",
+);
+
+type Written = { sentences: string[]; quotes: FundQuote[] };
+
+/** Writes one point. Returns a text for the model when the point makes no sense. */
+function write({ kind, metric, comparedWith }: Point, funds: FundFacts[], isAll: boolean, lastReview: Review | null): Written | string {
+  if (kind === "verdict") {
+    const verdicts = funds.map((fund) => ({ name: shortFundName(fund.name), fund, last: lastReview?.verdicts.find((v) => v.schemeCode === fund.schemeCode) }));
+    return {
+      sentences: verdicts.map(({ name, last }) => (last ? `${name} is marked ${last.verdict}. ${last.summary}` : `${name} has not been reviewed yet.`)),
+      quotes: verdicts.flatMap(({ fund, last }) => (last?.reasons ?? []).map((reason) => ({ ...reason, schemeCode: fund.schemeCode, name: fund.name }))),
+    };
+  }
+  if (metric === "overlap") return writeOverlap(kind, funds, isAll);
+
+  const found = funds.flatMap((fund) => quoteOf(fund, metric, comparedWith) ?? []);
+  const without = funds.filter((fund) => !found.some((quote) => quote.schemeCode === fund.schemeCode));
+
+  if (kind === "figure") {
+    return { sentences: [...found.map(sentence), ...without.map((fund) => `There is no ${NOUNS[metric].noun} for ${shortFundName(fund.name)}.`)], quotes: found };
+  }
+
+  if (kind === "highest" || kind === "lowest") {
+    if (found.length === 0) return { sentences: [`There is no ${NOUNS[metric].noun} for these funds.`], quotes: [] };
+    // A fall is below zero, so the largest one is the lowest number.
+    const wantsMax = (kind === "highest") !== (metric === "largestFall");
+    const best = (wantsMax ? Math.max : Math.min)(...found.map((quote) => quote.value));
+    const winners = found.filter((quote) => quote.value === best);
+    const does = superlative(metric, kind, winners.length > 1);
+    const scope = !isAll ? "" : without.length > 0 ? ` of the ${found.length} funds with a figure` : ` of your ${found.length} funds`;
+    const start = isAll ? "" : `Of ${list(found.map(nameOf))}, `;
+    const missing = isAll || without.length === 0 ? "" : ` No figure for ${list(without.map(nameOf))}.`;
+    return { sentences: [`${start}${list(winners.map(nameOf))} ${does}${scope}: ${show(metric, best)}.${missing}`], quotes: winners };
+  }
+
+  if (!isComparable(metric)) return `${metric} has no figure for similar funds. Use kind figure, highest or lowest.`;
+  const wanted = metric === "cost" ? (kind === "ahead" ? "cheaper" : "dearer") : kind;
+  const compared = found.filter((quote) => quote.comparedValue !== null && quote.comparedWith === comparedWith);
+  const matching = compared.filter((quote) => standing(metric, quote.value, quote.comparedValue!) === wanted);
+  const nothing = funds.filter((fund) => !compared.some((quote) => quote.schemeCode === fund.schemeCode));
+  const over = metric === "cost" ? "" : ` over ${years(metric)}`;
+  const whom = comparedWith === "similar funds" ? "similar funds" : "the index fund";
+  return {
+    sentences: [
+      `${capital(than(wanted, whom))}${over}: ${matching.length > 0 ? list(matching.map(nameOf)) : "none of them"}.` +
+        (nothing.length > 0 ? ` No figure for ${list(nothing.map(nameOf))}.` : ""),
+    ],
+    quotes: matching,
+  };
+}
+
+function writeOverlap(kind: Point["kind"], funds: FundFacts[], isAll: boolean): Written | string {
+  const codes = funds.map((fund) => fund.schemeCode);
+  // Each pair is stored under both of its funds. Keep the one that comes first.
+  const pairs = funds
+    .flatMap((fund) => fund.overlaps.flatMap((other) => (codes.indexOf(other.schemeCode) === -1 ? [] : (quoteOf(fund, "overlap", "similar funds", other.schemeCode) ?? []))))
+    .filter((pair, i, list) => list.findIndex((p) => [p.schemeCode, p.otherFund].includes(pair.schemeCode) && [p.schemeCode, p.otherFund].includes(pair.otherFund!)) === i);
+  const high = `High is from ${HIGH_OVERLAP}%.`;
+  const both = (pair: FundQuote) => `${nameOf(pair)} and ${shortFundName(pair.otherName!)}`;
+
+  if (pairs.length === 0) return { sentences: [`There is no overlap figure for ${isAll ? "your funds" : list(funds.map(nameOf))}. A stock list may be missing.`], quotes: [] };
+  if (kind === "figure") return { sentences: [[...pairs.slice(0, 4).map((pair) => `${both(pair)} overlap by ${pair.value}%.`), high].join(" ")], quotes: pairs.slice(0, 4) };
+  if (kind === "highest" || kind === "lowest") {
+    const best = pairs.reduce((a, b) => ((kind === "highest" ? b.value > a.value : b.value < a.value) ? b : a));
+    const covered = new Set(pairs.flatMap((pair) => [pair.schemeCode, pair.otherFund]));
+    const without = isAll ? [] : funds.filter((fund) => !covered.has(fund.schemeCode));
+    const scope = isAll ? " of your funds" : " of these funds";
+    return {
+      sentences: [`${both(best)} overlap the ${kind === "highest" ? "most" : "least"}${scope}: ${best.value}%. ${high}${without.length > 0 ? ` No figure for ${list(without.map(nameOf))}.` : ""}`],
+      quotes: [best],
+    };
+  }
+  return "Overlap has no figure for similar funds. Use kind figure, highest or lowest.";
+}
+
+const NOUNS: Record<Exclude<Metric, "overlap">, { noun: string; most: string; least: string }> = {
+  year1: { noun: "1 year return", most: "highest", least: "lowest" },
+  year3: { noun: "3 year return", most: "highest", least: "lowest" },
+  year5: { noun: "5 year return", most: "highest", least: "lowest" },
+  cost: { noun: "yearly cost", most: "highest", least: "lowest" },
+  volatility: { noun: "volatility", most: "highest", least: "lowest" },
+  largestFall: { noun: "fall in the last 3 years", most: "largest", least: "smallest" },
+  share: { noun: "share of your portfolio", most: "largest", least: "smallest" },
+  history: { noun: "price history", most: "longest", least: "shortest" },
+};
+
+function superlative(metric: Exclude<Metric, "overlap">, kind: "highest" | "lowest", plural: boolean): string {
+  if (metric === "cost") return `${plural ? "cost" : "costs"} the ${kind === "highest" ? "most" : "least"}`;
+  const { noun, most, least } = NOUNS[metric];
+  return `${plural ? "have" : "has"} the ${kind === "highest" ? most : least} ${noun}`;
+}
+
+/** 15.53 -> "15.53% a year", with the sign and unit that fit the metric. */
+function show(metric: Exclude<Metric, "overlap">, value: number): string {
+  if (metric === "history") return `${value} years`;
+  if (metric === "share") return `${value.toFixed(1)}%`;
+  return `${value.toFixed(2)}%${["year3", "year5", "cost"].includes(metric) ? " a year" : ""}`;
+}
+
+const years = (metric: "year1" | "year3" | "year5") => (metric === "year1" ? "1 year" : `${metric.slice(4)} years`);
+
+/** One figure as a sentence: "Beta costs 1.20% a year, dearer than similar funds (0.90%)." */
+function sentence(quote: FundQuote): string {
+  const { metric, value, comparedWith, comparedValue } = quote;
+  const name = nameOf(quote);
+  switch (metric) {
+    case "overlap":
+      return "";
+    case "volatility":
+      return `${name} has a volatility of ${show(metric, value)}.`;
+    case "largestFall":
+      return `${name} fell ${Math.abs(value).toFixed(2)}% at its worst in the last 3 years.`;
+    case "share":
+      return `${name} is ${show(metric, value)} of your portfolio.`;
+    case "history":
+      return `${name} has ${value} years of prices.`;
+    default: {
+      const whom = comparedWith === "index fund" ? "the index fund" : "similar funds";
+      const compared = comparedValue === null ? "" : `, ${than(standing(metric, value, comparedValue), whom)} (${comparedValue.toFixed(2)}%)`;
+      return metric === "cost" ? `${name} costs ${show(metric, value)}${compared}.` : `${name} returned ${show(metric, value)} over ${years(metric)}${compared}.`;
+    }
+  }
+}
+
+const than = (result: Standing, whom: string) =>
+  ({ ahead: `ahead of ${whom}`, behind: `behind ${whom}`, "about the same": `about the same as ${whom}`, cheaper: `cheaper than ${whom}`, dearer: `dearer than ${whom}` })[result];
+const nameOf = ({ name }: { name: string }) => shortFundName(name);
+const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
+const list = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);

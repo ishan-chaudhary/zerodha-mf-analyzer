@@ -1,6 +1,5 @@
 import { APICallError, createUIMessageStream, simulateReadableStream, type InferUIMessageChunk, type UIMessageStreamWriter } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
-import type { Verdict } from "@/agent/checks";
 import { askExpert, reviewFunds, type ExpertMessage } from "@/agent/expert";
 import { facts } from "./facts";
 
@@ -58,25 +57,26 @@ const asked = async (question: string, llm: MockLanguageModelV4) =>
 
 const LIST: Step = { tool: "listFunds" };
 const funds = [facts("1"), facts("2")];
-const good = (schemeCode: string, value = 15.53): Verdict => ({
-  schemeCode, verdict: "keep", summary: "Ahead of similar funds.", wouldChange: "Falling behind.",
-  reasons: [{ metric: "year3", value, comparedWith: "similar funds", comparedValue: 14.1, otherFund: null }],
+type Pick = { schemeCode: string; verdict: string; reasons: object[] };
+const good = (schemeCode: string, verdict = "keep"): Pick => ({
+  schemeCode, verdict, reasons: [{ metric: "year3", comparedWith: "similar funds", otherFund: null }],
 });
 const sent = (llm: MockLanguageModelV4, call = -1) => JSON.stringify(llm.doStreamCalls.at(call)?.prompt);
 
 test("looks facts up with tools, then returns a checked verdict per fund, in your order", async () => {
-  const llm = modelDoing({ tool: "listFunds" }, { tool: "getMetrics", input: { schemeCodes: ["1"] } }, { reply: { elements: [good("2"), good("1", 15.5)] } });
+  const llm = modelDoing({ tool: "listFunds" }, { tool: "getMetrics", input: { schemeCodes: ["1"] } }, { reply: { elements: [good("2"), good("1")] } });
   const verdicts = await reviewed(llm);
   expect(verdicts.map((v) => v.schemeCode)).toEqual(["1", "2"]);
-  expect(verdicts[0]).toMatchObject({ name: funds[0].name, verdict: "keep", facts: funds[0], reasons: [{ value: 15.53, asOf: "2026-12-30" }] });
+  expect(verdicts[0]).toMatchObject({ name: funds[0].name, verdict: "keep", facts: funds[0] });
+  expect(verdicts[0].reasons[0]).toMatchObject({ value: 15.53, asOf: "2026-12-30" });
   expect(sent(llm)).toContain("15.53"); // the tool result went back to the model
   expect(llm.doStreamCalls[0].toolChoice).toEqual({ type: "required" });
 });
 
 test("asks once more about the funds that failed a check, and keeps the others", async () => {
-  const llm = modelDoing(LIST, { reply: { elements: [good("1"), good("2", 99)] } }, { reply: { elements: [good("2")] } });
+  const llm = modelDoing(LIST, { reply: { elements: [good("1"), good("2", "review")] } }, { reply: { elements: [good("2")] } });
   expect(await reviewed(llm)).toHaveLength(2);
-  expect(sent(llm)).toContain("year3 is not 99");
+  expect(sent(llm)).toContain("can't be review");
   expect(llm.doStreamCalls).toHaveLength(3);
 });
 
@@ -87,15 +87,15 @@ test("a fund left out counts as failed", async () => {
 });
 
 test("corrects twice, with the whole conversation so far, and saves what passed", async () => {
-  const llm = modelDoing(LIST, { reply: { elements: [good("1"), good("2", 99)] } }, { reply: { elements: [good("2", 98)] } }, { reply: { elements: [good("2")] } });
+  const llm = modelDoing(LIST, { reply: { elements: [good("1"), good("2", "review")] } }, { reply: { elements: [good("2", "not enough data")] } }, { reply: { elements: [good("2")] } });
   expect(await reviewed(llm)).toHaveLength(2);
-  expect(sent(llm)).toContain("year3 is not 99");
-  expect(sent(llm)).toContain("year3 is not 98");
+  expect(sent(llm)).toContain("can't be review");
+  expect(sent(llm)).toContain("can't be not enough data");
 });
 
 test("gives up after the third wrong answer, without showing it", async () => {
-  const wrong = { reply: { elements: [good("2", 98)] } };
-  await expect(reviewed(modelDoing(LIST, { reply: { elements: [good("1"), good("2", 99)] } }, wrong, wrong))).rejects.toThrow(/did not match.*Fund 2/);
+  const wrong = { reply: { elements: [good("2", "not enough data")] } };
+  await expect(reviewed(modelDoing(LIST, { reply: { elements: [good("1"), good("2", "review")] } }, wrong, wrong))).rejects.toThrow(/did not match.*Fund 2/);
 });
 
 test("a reply that isn't a verdict also gets a second try", async () => {
@@ -116,19 +116,22 @@ test("explains when Gemini is over its limit, down, or refuses the key", async (
   await expect(reviewed(modelFailing())).rejects.toThrow("could not be reached");
 });
 
-const quote = { schemeCode: "1", metric: "cost", value: 0.7, comparedWith: "similar funds", comparedValue: 0.9, otherFund: null };
+const point = (changes = {}) => ({ kind: "figure", metric: "cost", schemeCodes: ["1"], comparedWith: "similar funds", ...changes });
+const wrong = { reply: { points: [point({ schemeCodes: ["9"] })], note: "" } };
+const right = { reply: { points: [point()], note: "" } };
 
-test("answers a question with checked numbers", async () => {
-  const llm = modelDoing({ tool: "getLastReview" }, { reply: { answer: "It costs 0.7% a year.", quotes: [quote] } });
-  expect(await asked("What does fund 1 cost?", llm)).toMatchObject({ answer: "It costs 0.7% a year.", quotes: [{ value: 0.7, name: funds[0].name }] });
+test("answers a question in sentences written by code", async () => {
+  const { answer, quotes } = await asked("What does fund 1 cost?", modelDoing({ tool: "getLastReview" }, right));
+  expect(answer).toContain("costs 0.70% a year, cheaper than similar funds (0.90%).");
+  expect(quotes).toMatchObject([{ value: 0.7, name: funds[0].name }]);
 });
 
-test("an answer with wrong numbers is corrected twice, then refused", async () => {
-  const wrong = { reply: { answer: "It costs 2.5% a year.", quotes: [] } };
+test("an answer about a fund that doesn't exist is corrected twice, then refused", async () => {
   await expect(asked("Cost?", modelDoing(LIST, wrong, wrong, wrong))).rejects.toThrow("did not match");
 });
 
-test.each(["My PAN is ABCDE1234F", "client AB1234", "me@example.com", "I have ₹5,00,000 in it", "Add 2 lakh?", "Rs. 5000 more?"])(
+test.each(["My PAN is ABCDE1234F", "client AB1234", "me@example.com", "I have ₹5,00,000 in it", "Add 2 lakh?", "Rs. 5000 more?",
+  "I have 5,00,000 in it", "I invested 50,000 last year", "I put in 50k a month", "I have 5L in it", "My sip is 25000", "call 98765 43210"])(
   "never sends personal details or amounts: %s",
   async (question) => {
     const llm = modelDoing();
@@ -138,7 +141,7 @@ test.each(["My PAN is ABCDE1234F", "client AB1234", "me@example.com", "I have �
 );
 
 test("streams each verdict once it has passed, and never a wrong one or the model's raw text", async () => {
-  const llm = modelDoing(LIST, { reply: { elements: [good("1"), good("2", 99)] } }, { reply: { elements: [good("2")] } });
+  const llm = modelDoing(LIST, { reply: { elements: [good("1"), good("2", "review")] } }, { reply: { elements: [good("2")] } });
   const { chunks } = await watch((writer) => reviewFunds(funds, writer, { llm }));
   const verdicts = chunks.filter((chunk) => chunk.type === "data-verdict");
   expect(verdicts.map((chunk) => chunk.data.schemeCode)).toEqual(["1", "2"]);
@@ -146,17 +149,13 @@ test("streams each verdict once it has passed, and never a wrong one or the mode
   expect(types.indexOf("tool-output-available")).toBeLessThan(types.indexOf("data-verdict"));
   expect(types.indexOf("data-verdict")).toBeLessThan(types.indexOf("data-notice")); // the first card didn't wait for the retry
   expect(types.filter((type) => type.startsWith("text") || type === "error")).toEqual([]);
-  expect(JSON.stringify(chunks)).not.toContain("99");
 });
 
 test("streams tool results while it works, and the answer only once it is checked", async () => {
-  const wrong = { reply: { answer: "It costs 2.5% a year.", quotes: [] } };
-  const right = { reply: { answer: "It costs 0.7% a year.", quotes: [quote] } };
   const llm = modelDoing({ tool: "getMetrics", input: { schemeCodes: ["1"] } }, wrong, right);
   const { chunks } = await watch((writer) => askExpert("Cost?", funds, null, writer, { llm }));
   expect(chunks.find((chunk) => chunk.type === "tool-output-available")).toMatchObject({ output: [{ schemeCode: "1", cost: 0.7 }] });
   expect(chunks.filter((chunk) => chunk.type === "data-answer")).toHaveLength(1);
-  expect(JSON.stringify(chunks)).not.toContain("2.5%");
 });
 
 test("stops for good when the user stops it", async () => {
@@ -164,4 +163,14 @@ test("stops for good when the user stops it", async () => {
   const llm = new MockLanguageModelV4({ doStream: async () => { stop.abort(); throw stop.signal.reason; } });
   await expect(watch((writer) => askExpert("Cost?", funds, null, writer, { llm, signal: stop.signal }))).rejects.toThrow("Stopped");
   expect(llm.doStreamCalls).toHaveLength(1);
+});
+
+test.each(["How did my funds do since 2024?", "Compare it with the Nifty 500", "Is a 5 year return of 12% good?", "Is Nifty Midcap 150 in it?"])("lets an ordinary question through: %s", async (question) => {
+  expect((await asked(question, modelDoing(LIST, right))).answer).toContain("costs");
+});
+
+test("a tool call with bad arguments doesn't carry the model's text to the browser", async () => {
+  const llm = modelDoing({ tool: "getMetrics", input: { schemeCodes: "RAW MODEL TEXT" } }, right);
+  const { chunks } = await watch((writer) => askExpert("Cost?", funds, null, writer, { llm }));
+  expect(JSON.stringify(chunks)).not.toContain("RAW MODEL TEXT");
 });

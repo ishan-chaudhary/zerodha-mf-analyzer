@@ -29,6 +29,7 @@ import { tool } from "ai";
 import { z } from "zod";
 import type { Review } from "@/db/reviews";
 import type { Figure, FundFacts } from "@/services/fundFacts";
+import { possibleVerdicts, standing } from "./checks";
 
 const schemeCodes = z.array(z.string()).describe("schemeCodes from listFunds. Ask for all the funds you need at once");
 
@@ -47,11 +48,11 @@ export function createTools(facts: FundFacts[], lastReview: Review | null = null
   return {
     listFunds: tool({
       description:
-        "Lists every fund the user holds: schemeCode, name, type, years of price history, share of the portfolio in percent, and notes. Call this first.",
+        "Lists every fund the user holds: schemeCode, name, type, years of price history, share of the portfolio in percent, the verdicts its figures allow, and notes. Call this first.",
       inputSchema: z.object({}), // no arguments
       execute: async () =>
-        facts.map(({ schemeCode, name, type, measures, notes }) => ({
-          schemeCode, name, type, history: measures.history.value, share: measures.share.value, notes,
+        facts.map(({ schemeCode, name, type, measures, notes }, i) => ({
+          schemeCode, name, type, possibleVerdicts: possibleVerdicts(facts[i]), history: measures.history.value, share: measures.share.value, notes,
         })),
     }),
 
@@ -73,7 +74,7 @@ export function createTools(facts: FundFacts[], lastReview: Review | null = null
       execute: async ({ schemeCodes }) =>
         forFunds(schemeCodes, ({ similarFunds, indexFund, measures: { year1, year3, year5, cost } }) => ({
           similarFunds, indexFund,
-          year1: compared(year1), year3: compared(year3), year5: compared(year5), cost: compared(cost),
+          year1: compared("year1", year1), year3: compared("year3", year3), year5: compared("year5", year5), cost: compared("cost", cost),
         })),
     }),
 
@@ -111,13 +112,10 @@ export function createTools(facts: FundFacts[], lastReview: Review | null = null
   };
 }
 
-/**
- * Models are weak at comparing decimals: this one called 11.92 lower than 11.80. So the tool says
- * which is higher, and the model only has to repeat it.
- */
-const compared = ({ value, similar, indexFund }: Figure) => ({
-  fund: value, similar, indexFund, fundIsThanSimilar: direction(value, similar), fundIsThanIndexFund: direction(value, indexFund),
+/** Models are weak at comparing decimals: this one called 11.92 lower than 11.80. So the tool compares. */
+const compared = (metric: Parameters<typeof standing>[0], { value, similar, indexFund }: Figure) => ({
+  fund: value, similar, indexFund,
+  againstSimilar: value === null || similar === null ? null : standing(metric, value, similar),
+  againstIndexFund: value === null || indexFund === null ? null : standing(metric, value, indexFund),
 });
 
-const direction = (value: number | null, other: number | null) =>
-  value === null || other === null ? null : value === other ? "the same" : value > other ? "higher" : "lower";

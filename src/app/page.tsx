@@ -97,13 +97,13 @@ function FundTable({ holdings, total, funds, review }: FundTableProps) {
           <thead>
             <tr>
               <th scope="col">Fund</th>
+              <th scope="col">Verdict</th>
               <th scope="col" className="num">Invested</th>
               <th scope="col" className="num">Worth</th>
               <th scope="col" className="num">Share</th>
               <th scope="col" className="num">Your gain</th>
               <th scope="col" className="num">Fund, 3 years</th>
               <th scope="col" className="num">Fund, 5 years</th>
-              <th scope="col">Verdict</th>
             </tr>
           </thead>
           <tbody>
@@ -117,6 +117,11 @@ function FundTable({ holdings, total, funds, review }: FundTableProps) {
                     </Link>
                     <div className="text-xs font-normal text-muted">{shortCategory(h.category)}</div>
                   </th>
+                  <td>
+                    <Link href="/expert" className="hover:underline">
+                      <VerdictPill verdict={review?.verdicts.find((v) => v.schemeCode === h.schemeCode)?.verdict} />
+                    </Link>
+                  </td>
                   <td className="num">{formatRupees(h.investedValue)}</td>
                   <td className="num">{formatRupees(h.currentValue)}</td>
                   <td className="num">
@@ -133,11 +138,6 @@ function FundTable({ holdings, total, funds, review }: FundTableProps) {
                   <td className="num">{formatPercent(summarise([h]).gainPercent)}</td>
                   <td className="num">{formatPercent(stats.year3)}</td>
                   <td className="num">{formatPercent(stats.year5)}</td>
-                  <td>
-                    <Link href="/expert" className="hover:underline">
-                      <VerdictPill verdict={review?.verdicts.find((v) => v.schemeCode === h.schemeCode)?.verdict} />
-                    </Link>
-                  </td>
                 </tr>
               );
             })}

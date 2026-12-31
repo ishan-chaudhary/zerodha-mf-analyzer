@@ -22,6 +22,7 @@ const transport = new DefaultChatTransport<ExpertMessage>({
 export function AskBox() {
   // The SDK leaves the text field to you: it only handles the messages.
   const [input, setInput] = useState("");
+  const [stopped, setStopped] = useState(false);
   const { messages, sendMessage, setMessages, status, error, stop, clearError } = useChat<ExpertMessage>({ transport });
   const running = status === "submitted" || status === "streaming";
   const question = messages.find((message) => message.role === "user")?.parts.find((part) => part.type === "text")?.text;
@@ -32,6 +33,7 @@ export function AskBox() {
     const text = input.trim();
     if (!text || running) return;
     clearError();
+    setStopped(false);
     setMessages([]);
     void sendMessage({ text });
   }
@@ -57,9 +59,10 @@ export function AskBox() {
           className="min-h-11 min-w-0 flex-[1_1_240px] rounded-md border border-edge bg-ground px-3.5"
         />
         {running ? (
-          <button type="button" className="button-quiet" onClick={() => void stop()}>Stop</button>
+          // The keys keep these two apart. Without them React turns Stop into Ask during the click, and the click then sends the form again.
+          <button key="stop" type="button" className="button-quiet" onClick={() => { setStopped(true); void stop(); }}>Stop</button>
         ) : (
-          <button type="submit" className="button-quiet" disabled={!input.trim()}>Ask</button>
+          <button key="ask" type="submit" className="button-quiet" disabled={!input.trim()}>Ask</button>
         )}
       </form>
       <p id="ask-privacy" className="text-[13px] text-muted">
@@ -69,7 +72,9 @@ export function AskBox() {
       <div aria-live="polite" className="flex flex-col gap-3 empty:hidden">
         {running && !answer && <p className="text-muted">{currentStep(parts)}</p>}
         {error && <p className="text-on-review">{readable(error)}</p>}
-        {answer && <p className="max-w-[70ch] whitespace-pre-line">{answer.answer}</p>}
+        {answer?.answer && <p className="max-w-[70ch] whitespace-pre-line">{answer.answer}</p>}
+        {answer?.note && <p className="max-w-[70ch] text-[13px] text-muted">Gemini adds, unchecked: {answer.note}</p>}
+        {stopped && !running && <p className="text-muted">Stopped</p>}
         {answer && <Figures quotes={answer.quotes} />}
       </div>
       <Lookups parts={parts} />

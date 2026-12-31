@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import type { Verdict } from "@/agent/checks";
+import type { VerdictPick } from "@/agent/checks";
 import type { SavedVerdict } from "@/db/reviews";
 import { localDate } from "@/services/dataStatus";
 import { formatDate, formatPercent, shortFundName } from "../format";
@@ -25,7 +25,7 @@ export default function ExpertPage() {
   );
 }
 
-const ORDER: Verdict["verdict"][] = ["review", "watch", "keep", "not enough data"];
+const ORDER: VerdictPick["verdict"][] = ["review", "watch", "keep", "not enough data"];
 
 async function Expert() {
   await connection();
@@ -78,7 +78,7 @@ async function Expert() {
   );
 }
 
-function count(verdict: Verdict["verdict"], verdicts: SavedVerdict[]) {
+function count(verdict: VerdictPick["verdict"], verdicts: SavedVerdict[]) {
   const funds = verdicts.filter((v) => v.verdict === verdict);
   const label = verdict[0].toUpperCase() + verdict.slice(1);
   const names = funds.slice(0, 2).map((v) => shortFundName(v.name)).join(", ") + (funds.length > 2 ? ` and ${funds.length - 2} more` : "");
@@ -86,7 +86,8 @@ function count(verdict: Verdict["verdict"], verdicts: SavedVerdict[]) {
 }
 
 function AllVerdicts({ verdicts }: { verdicts: SavedVerdict[] }) {
-  const returns = (value: number | null) => (value === null ? "Too new" : formatPercent(value));
+  const returns = (value: number | null, history: number | null, years: number) =>
+    value === null && history !== null && history < years ? "Too new" : formatPercent(value);
   return (
     <section className="panel flex flex-col gap-2">
       <h2 className="text-[15px] font-semibold">All verdicts</h2>
@@ -112,9 +113,9 @@ function AllVerdicts({ verdicts }: { verdicts: SavedVerdict[] }) {
                   <div className="text-xs font-normal text-muted">{similarFunds ? `Similar: ${similarFunds}` : "No similar funds to compare"}</div>
                   {verdict === "keep" && <div className="max-w-[46ch] text-xs font-normal text-muted">{summary}</div>}
                 </th>
-                <td className="num">{returns(measures.year3.value)}</td>
+                <td className="num">{returns(measures.year3.value, measures.history.value, 3)}</td>
                 <td className="num text-muted">{formatPercent(measures.year3.similar)}</td>
-                <td className="num">{returns(measures.year5.value)}</td>
+                <td className="num">{returns(measures.year5.value, measures.history.value, 5)}</td>
                 <td className="num text-muted">{formatPercent(measures.year5.similar)}</td>
                 <td className="num">{measures.cost.value === null ? "n/a" : `${measures.cost.value.toFixed(2)}%`}</td>
                 <td className="num text-muted">{measures.cost.similar === null ? "n/a" : `${measures.cost.similar.toFixed(2)}%`}</td>

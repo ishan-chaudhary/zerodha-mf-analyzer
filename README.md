@@ -39,8 +39,8 @@ How it works, in reading order:
 
 - `src/services/fundFacts.ts` works out all figures. It leaves out rupee amounts, so Gemini never gets them.
 - `src/agent/tools.ts` lets Gemini look those figures up.
-- `src/agent/expert.ts` runs Gemini with `streamText`, and sends wrong answers back for correction.
-- `src/agent/checks.ts` compares every number, and words such as "higher", with the stored figures. An answer that fails is never shown.
+- `src/agent/expert.ts` runs Gemini with `streamText`, and sends choices that don't fit the figures back.
+- `src/agent/checks.ts` turns what Gemini picked (a verdict, or "the highest cost") into sentences. Code looks up and compares the figures, so Gemini can't get a number wrong.
 - `src/app/api/expert/` streams the result to the browser.
 - `src/app/expert/ReviewPanel.tsx` and `Lookups.tsx` turn the stream into components with `useChat`.
 
