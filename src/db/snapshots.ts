@@ -1,5 +1,5 @@
 import "server-only";
-import { MongoServerError, type Db } from "mongodb";
+import { MongoServerError, type Db, type WithId } from "mongodb";
 import type { Holding } from "@/importers/holdings";
 
 /** A holding matched to its official fund. */
@@ -46,13 +46,18 @@ export async function saveSnapshot(
 }
 
 export async function latestSnapshot(db: Db): Promise<Snapshot | null> {
-  const [doc] = await db
-    .collection<SnapshotDoc>("snapshots")
-    .find()
-    .sort({ asOf: -1, uploadedAt: -1 })
-    .limit(1)
-    .toArray();
-  if (!doc) return null;
-  const { _id, asOf, uploadedAt, fileHash, holdings } = doc;
+  const [doc] = await find(db, -1).limit(1).toArray();
+  return doc ? toSnapshot(doc) : null;
+}
+
+/** Every upload, oldest first. */
+export async function allSnapshots(db: Db): Promise<Snapshot[]> {
+  return (await find(db, 1).toArray()).map(toSnapshot);
+}
+
+const find = (db: Db, order: 1 | -1) =>
+  db.collection<SnapshotDoc>("snapshots").find().sort({ asOf: order, uploadedAt: order });
+
+function toSnapshot({ _id, asOf, uploadedAt, fileHash, holdings }: WithId<SnapshotDoc>): Snapshot {
   return { id: _id.toHexString(), asOf, uploadedAt, fileHash, holdings };
 }

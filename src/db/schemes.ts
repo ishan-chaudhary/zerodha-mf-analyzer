@@ -17,11 +17,17 @@ export async function getSchemes(
 
   try {
     const schemes = await load();
-    await lists.updateOne({ _id: "amfi" }, { $set: { fetchedAt: new Date(), schemes } }, { upsert: true });
+    await saveSchemes(db, schemes);
     return schemes;
   } catch (error) {
     if (!saved) throw error;
     console.warn("Using the saved AMFI list, because a new one could not be downloaded:", error);
     return saved.schemes;
   }
+}
+
+export async function saveSchemes(db: Db, schemes: Scheme[]): Promise<void> {
+  await db
+    .collection<SchemeListDoc>("schemeLists")
+    .updateOne({ _id: "amfi" }, { $set: { fetchedAt: new Date(), schemes } }, { upsert: true });
 }

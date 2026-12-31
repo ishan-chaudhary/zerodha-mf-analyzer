@@ -14,3 +14,9 @@ export async function getDb(): Promise<Db> {
   await store.mongoClient.connect(); // does nothing when already connected
   return store.mongoClient.db(); // the database named in the URI
 }
+
+/** Lets a command-line script end. The app itself never calls this. */
+export async function closeDb(): Promise<void> {
+  await store.mongoClient?.close();
+  store.mongoClient = undefined;
+}
