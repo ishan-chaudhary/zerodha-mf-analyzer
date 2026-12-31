@@ -15,7 +15,7 @@ export async function readSheet(name: string, bytes: Uint8Array): Promise<Sheet>
     throw new ImportError("Upload a CSV or XLSX file.");
   }
 
-  const grids = extension === "csv" ? [readCsv(bytes)] : await readXlsx(bytes);
+  const grids = extension === "csv" ? [readCsv(bytes)] : await readHoldingsBook(bytes);
   for (const grid of grids) {
     const sheet = findTable(grid);
     if (sheet) return sheet;
@@ -28,29 +28,33 @@ function readCsv(bytes: Uint8Array): string[][] {
   return trimCells(Papa.parse<string[]>(text).data);
 }
 
-async function readXlsx(bytes: Uint8Array): Promise<string[][][]> {
+async function readHoldingsBook(bytes: Uint8Array): Promise<string[][][]> {
+  const sheets = await readXlsx(bytes, "This file could not be read. Download it again from Zerodha and retry.");
+  // Zerodha can put shares and mutual funds on separate sheets, so try mutual funds first.
+  const isMutual = (sheet: { name: string }) => Number(/mutual/i.test(sheet.name));
+  return sheets.sort((a, b) => isMutual(b) - isMutual(a)).map((sheet) => sheet.grid);
+}
+
+/** Every sheet of an Excel file as rows of text. */
+export async function readXlsx(bytes: Uint8Array, unreadable: string): Promise<{ name: string; grid: string[][] }[]> {
   const book = new ExcelJS.Workbook();
   try {
     await book.xlsx.load(bytes.slice().buffer);
   } catch {
-    throw new ImportError("This file could not be read. Download it again from Zerodha and retry.");
+    throw new ImportError(unreadable);
   }
-
-  // Zerodha can put shares and mutual funds on separate sheets, so try mutual funds first.
-  const isMutual = (sheet: ExcelJS.Worksheet) => Number(/mutual/i.test(sheet.name));
-  return [...book.worksheets]
-    .sort((a, b) => isMutual(b) - isMutual(a))
-    .map((sheet) => {
-      const grid: string[][] = [];
-      sheet.eachRow({ includeEmpty: true }, (row) => {
-        const cells: string[] = [];
-        for (let column = 1; column <= sheet.columnCount; column++) {
-          cells.push(cellText(row.getCell(column).value));
-        }
-        grid.push(cells);
+  return book.worksheets.map((sheet) => {
+    const grid: string[][] = [];
+    // Visits only cells that exist. Some files are formatted down to row 1,048,576 with nothing there.
+    sheet.eachRow((row) => {
+      const cells: string[] = [];
+      row.eachCell((cell, column) => {
+        cells[column - 1] = cellText(cell.value);
       });
-      return trimCells(grid);
+      grid.push(Array.from(cells, (cell) => cell ?? "")); // fills the gaps
     });
+    return { name: sheet.name, grid: trimCells(grid) };
+  });
 }
 
 function cellText(value: ExcelJS.CellValue): string {
