@@ -10,8 +10,8 @@ It is built with Next.js, TypeScript, MongoDB, the Vercel AI SDK and Google Gemi
 
 | Page | What you see |
 | --- | --- |
-| **Portfolio** | What your funds are worth, your gain, and growth over time |
 | **Net worth** | Everything you own in one total, over time. A step-by-step form asks for the value of each source, such as a pension or a bank deposit, and you can add your own sources |
+| **Zerodha MF portfolio** | What your funds are worth, your gain, and growth over time |
 | **Overlap** | How much any two funds invest in the same stocks, and your largest stocks across all funds |
 | **Expert** | A verdict for each fund (keep, watch, review or not enough data), and answers to your questions |
 | **Data** | Where you upload files and download fresh data |
@@ -20,7 +20,7 @@ It is built with Next.js, TypeScript, MongoDB, the Vercel AI SDK and Google Gemi
 
 These are the designs the app was built from, with invented figures. The finished app looks much the same, but has no yearly return for your whole portfolio, no "Needs a look" box, no purchase history upload and no automatic weekly refresh.
 
-**Portfolio**
+**Zerodha MF portfolio** (called Portfolio in the design)
 
 ![Portfolio page: totals, a growth chart and a table of funds with verdicts](docs/screenshots/portfolio.png)
 

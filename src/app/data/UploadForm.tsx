@@ -72,7 +72,7 @@ export function UploadForm({ today, lastUpload }: { today: string; lastUpload: s
               () => {
                 // Next.js keeps this page alive in the background, so clear it before leaving.
                 setPreview(null);
-                router.push("/");
+                router.push("/portfolio");
               },
             )
           }

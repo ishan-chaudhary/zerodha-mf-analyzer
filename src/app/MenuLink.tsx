@@ -19,6 +19,6 @@ export function MenuLink({ href, label, current }: Props) {
 
 export function ActiveMenuLink({ href, label }: Props) {
   const pathname = usePathname();
-  const isInside = href === "/" && pathname.startsWith("/funds/"); // fund pages belong to Portfolio
+  const isInside = href === "/portfolio" && pathname.startsWith("/funds/"); // fund pages belong to the portfolio
   return <MenuLink href={href} label={label} current={pathname === href ? "page" : isInside ? "true" : undefined} />;
 }

@@ -26,6 +26,6 @@ export async function saveNetWorth(input: CheckInput): Promise<ActionResult<null
 const change = (work: () => Promise<void>) =>
   run(async () => {
     await work();
-    revalidatePath("/net-worth");
+    revalidatePath("/");
     return null;
   });

@@ -2,8 +2,8 @@ import { Suspense, type ReactNode } from "react";
 import { ActiveMenuLink, MenuLink } from "./MenuLink";
 
 const LINKS = [
-  { href: "/", label: "Portfolio" },
-  { href: "/net-worth", label: "Net worth" },
+  { href: "/", label: "Net worth" },
+  { href: "/portfolio", label: "Zerodha MF portfolio" },
   { href: "/overlap", label: "Overlap" },
   { href: "/expert", label: "Expert" },
   { href: "/data", label: "Data" },

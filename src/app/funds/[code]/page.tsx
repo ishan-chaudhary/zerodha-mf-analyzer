@@ -13,7 +13,7 @@ import { Strip } from "../../Strip";
 export default function FundPage({ params }: PageProps<"/funds/[code]">) {
   return (
     <>
-      <Link href="/" className="self-start text-link hover:underline">
+      <Link href="/portfolio" className="self-start text-link hover:underline">
         Back to portfolio
       </Link>
       <Suspense fallback={<p className="text-muted">Loading this fund</p>}>
