@@ -15,6 +15,26 @@ It is built with Next.js, TypeScript, MongoDB, the Vercel AI SDK and Google Gemi
 | **Expert** | A verdict for each fund (keep, watch, review or not enough data), and answers to your questions |
 | **Data** | Where you upload files and download fresh data |
 
+## Screenshots
+
+These are the designs the app was built from, with invented figures. The finished app looks much the same, but has no yearly return for your whole portfolio, no "Needs a look" box, no purchase history upload and no automatic weekly refresh.
+
+**Portfolio**
+
+![Portfolio page: totals, a growth chart and a table of funds with verdicts](docs/screenshots/portfolio.png)
+
+**Overlap**
+
+![Overlap page: a grid with the overlap of each pair of funds, and the stocks they share](docs/screenshots/overlap.png)
+
+**Expert**
+
+![Expert page: a verdict for each fund with the figures behind it, and a box for questions](docs/screenshots/expert.png)
+
+**Data**
+
+![Data page: file uploads and how recent each kind of data is](docs/screenshots/data.png)
+
 ## Start it with Docker
 
 You need [Docker](https://docs.docker.com/get-docker/). It starts the app and its database.
