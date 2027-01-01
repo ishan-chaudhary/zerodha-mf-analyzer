@@ -1,0 +1,30 @@
+# Starts the app and its database: docker compose up --build
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${APP_PORT:-3000}:3000" # 127.0.0.1 keeps it private to this computer
+    env_file: .env # your API keys
+    environment:
+      MONGODB_URI: mongodb://mongodb:27017/personal-finance
+      TZ: ${TZ:-Asia/Kolkata} # decides what "today" is
+    depends_on:
+      mongodb:
+        condition: service_healthy
+
+  mongodb:
+    image: mongodb/mongodb-community-server:9.0.9-ubuntu2204
+    restart: unless-stopped
+    # No ports: only the app can reach the database.
+    volumes:
+      - mongodb-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+volumes:
+  mongodb-data:

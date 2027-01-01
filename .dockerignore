@@ -1,0 +1,18 @@
+# Secrets and personal data must never end up inside an image.
+.env*
+data
+*.csv
+*.xlsx
+
+.git
+.next
+.superpowers
+.claude
+node_modules
+coverage
+docs
+tests
+*.tsbuildinfo
+*.md
+Dockerfile
+compose.yaml
