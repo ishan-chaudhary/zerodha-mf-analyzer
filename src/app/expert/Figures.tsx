@@ -1,4 +1,4 @@
-import type { CheckedQuote } from "@/agent/checks";
+import type { CheckedQuote } from "@/agent/quotes";
 import { formatDate, shortFundName } from "../format";
 
 const LABELS: Record<CheckedQuote["metric"], string> = {
@@ -36,16 +36,25 @@ export function Figures({ quotes }: { quotes: (CheckedQuote & { name?: string })
           <tr>
             {withFund && <th scope="col">Fund</th>}
             <th scope="col">Measure</th>
-            <th scope="col" className="num">This fund</th>
-            <th scope="col" className="num">Compared with</th>
-            <th scope="col" className="num">As of</th>
+            <th scope="col" className="num">
+              This fund
+            </th>
+            <th scope="col" className="num">
+              Compared with
+            </th>
+            <th scope="col" className="num">
+              As of
+            </th>
           </tr>
         </thead>
         <tbody>
           {quotes.map((quote, i) => (
             <tr key={i}>
               {withFund && <td>{shortFundName(quote.name ?? "")}</td>}
-              <th scope="row">{LABELS[quote.metric]}{quote.otherName && ` with ${shortFundName(quote.otherName)}`}</th>
+              <th scope="row">
+                {LABELS[quote.metric]}
+                {quote.otherName && ` with ${shortFundName(quote.otherName)}`}
+              </th>
               <td className="num">{figure(quote, quote.value)}</td>
               <td className="num">{comparison(quote)}</td>
               <td className="num whitespace-nowrap text-muted">{quote.asOf && formatDate(quote.asOf)}</td>

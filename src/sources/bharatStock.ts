@@ -12,13 +12,22 @@ export const bharatStockKey = () => process.env.BHARATSTOCK_API_KEY?.trim() || n
 
 const Schemes = z.object({
   data: z.array(
-    z.object({ scheme_name: z.string(), latest_month: z.string(), former_names: z.array(z.object({ name: z.string() })).nullish() }),
+    z.object({
+      scheme_name: z.string(),
+      latest_month: z.string(),
+      former_names: z.array(z.object({ name: z.string() })).nullish(),
+    }),
   ),
 });
 const Holdings = z.object({
   portfolio_date: z.string().nullable(),
   data: z.array(
-    z.object({ isin: z.string().nullable(), company_name: z.string().nullable(), instrument_type: z.string().nullable(), pct_of_aum: z.number().nullable() }),
+    z.object({
+      isin: z.string().nullable(),
+      company_name: z.string().nullable(),
+      instrument_type: z.string().nullable(),
+      pct_of_aum: z.number().nullable(),
+    }),
   ),
   pagination: z.object({ total_items: z.number(), total_pages: z.number() }),
 });
@@ -51,10 +60,17 @@ export function bharatStockLoader(key: string, options: SourceOptions = {}) {
     return answer;
   }
 
-  return async (fundName: string, fundHouse: string, month: string): Promise<(StockList & { source: string }) | null> => {
+  return async (
+    fundName: string,
+    fundHouse: string,
+    month: string,
+  ): Promise<(StockList & { source: string }) | null> => {
     if (!schemes.has(fundHouse)) {
       const query = { fund_house: fundHouse, limit: "200" };
-      schemes.set(fundHouse, ask("/v1/mf/portfolios", query, Schemes).then((reply) => reply.data));
+      schemes.set(
+        fundHouse,
+        ask("/v1/mf/portfolios", query, Schemes).then((reply) => reply.data),
+      );
     }
     const wanted = comparable(fundName);
     const listed = await schemes.get(fundHouse)!;
@@ -71,13 +87,18 @@ export function bharatStockLoader(key: string, options: SourceOptions = {}) {
     const holdings = [...first.data];
     for (let number = 2; number <= first.pagination.total_pages; number++) holdings.push(...(await page(number)).data);
 
-    const reject = (problem: string) => new Error(`${BHARAT_STOCK}'s list of ${fundName} ${problem}, so it was not used`);
-    if (first.portfolio_date?.slice(0, 7) !== month.slice(0, 7)) throw reject(`is for ${first.portfolio_date?.slice(0, 7) ?? "no month"}`);
+    const reject = (problem: string) =>
+      new Error(`${BHARAT_STOCK}'s list of ${fundName} ${problem}, so it was not used`);
+    if (first.portfolio_date?.slice(0, 7) !== month.slice(0, 7))
+      throw reject(`is for ${first.portfolio_date?.slice(0, 7) ?? "no month"}`);
     const { total_items: total } = first.pagination;
     if (holdings.length !== total) throw reject(`has only ${holdings.length} of ${total} rows`);
 
     const rows = holdings.map((h) => ({
-      isin: h.isin ?? "", name: h.company_name ?? "", weight: h.pct_of_aum ?? 0, future: h.instrument_type === "DERIVATIVE",
+      isin: h.isin ?? "",
+      name: h.company_name ?? "",
+      weight: h.pct_of_aum ?? 0,
+      future: h.instrument_type === "DERIVATIVE",
     }));
     const { ok, total: percent } = addsTo100(rows);
     if (!ok) throw reject(`has weights that add up to ${Math.round(percent)}%`);

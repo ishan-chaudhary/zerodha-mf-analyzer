@@ -13,7 +13,11 @@ export function VerdictCard({ name, verdict, summary, reasons, wouldChange, fact
       <p>{summary}</p>
       <Figures quotes={reasons} />
       <p className="text-[13px] text-muted">What would change this: {wouldChange}</p>
-      {facts.notes.map((note) => <p key={note} className="text-[13px] text-muted">{note}</p>)}
+      {facts.notes.map((note) => (
+        <p key={note} className="text-[13px] text-muted">
+          {note}
+        </p>
+      ))}
     </section>
   );
 }

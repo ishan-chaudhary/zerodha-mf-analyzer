@@ -63,7 +63,9 @@ export function FundPicker({ fundName, candidates, value, onChange }: Props) {
           {pending ? "Searching" : "Search"}
         </button>
       </form>
-      <p aria-live="polite" className="text-xs text-on-review empty:hidden">{message}</p>
+      <p aria-live="polite" className="text-xs text-on-review empty:hidden">
+        {message}
+      </p>
     </div>
   );
 }

@@ -21,7 +21,9 @@ export function RefreshButton({ last }: { last: string }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5">
       <p aria-live="polite" className="text-muted">
-        {pending ? "Getting prices and fund details. This can take a minute." : [last, message].filter(Boolean).join(". ")}
+        {pending
+          ? "Getting prices and fund details. This can take a minute."
+          : [last, message].filter(Boolean).join(". ")}
       </p>
       <button type="button" className="button-quiet" disabled={pending} onClick={refresh}>
         {pending ? "Refreshing" : "Refresh now"}

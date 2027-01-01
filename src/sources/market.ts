@@ -20,7 +20,10 @@ export async function fetchPastPrices(isoDate: string, options?: SourceOptions):
     const date = new Date(Date.parse(isoDate) - back * DAY_MS).toISOString().slice(0, 10);
     const day = amfiDate(date);
     const text = await get(`${PRICES_URL}?frmdt=${day}&todt=${day}`, (response) => response.text(), {
-      ...options, site: "AMFI", tries: 2, timeoutMs: 45_000,
+      ...options,
+      site: "AMFI",
+      tries: 2,
+      timeoutMs: 45_000,
     });
     const navs = readPrices(text ?? "");
     if (navs.size >= ENOUGH_FUNDS) return { date, navs };
@@ -40,7 +43,9 @@ function readPrices(text: string): Map<string, number> {
 }
 
 const amfiDate = (isoDate: string) =>
-  new Date(isoDate).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }).replaceAll(" ", "-");
+  new Date(isoDate)
+    .toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" })
+    .replaceAll(" ", "-");
 
 /** AMFI's official yearly cost of every fund's direct plan. The file has a row per fund per day. */
 export async function fetchCosts(month: string, options?: SourceOptions): Promise<Costs> {

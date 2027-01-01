@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { fundStats } from "@/analytics/fundStats";
 import { summarise } from "@/analytics/portfolio";
 import { yearsBefore } from "@/analytics/returns";
-import { formatDate, formatNumber, formatPercent, formatRupees, shortCategory } from "../../format";
+import { formatDate, formatNumber, formatPercent, formatPlainPercent, formatRupees, shortCategory } from "../../format";
 import { LineChart } from "../../LineChart";
 import { loadPortfolio } from "../../loadPortfolio";
 import { RefreshNotice } from "../../RefreshNotice";
@@ -13,7 +13,9 @@ import { Strip } from "../../Strip";
 export default function FundPage({ params }: PageProps<"/funds/[code]">) {
   return (
     <>
-      <Link href="/" className="self-start text-link hover:underline">Back to portfolio</Link>
+      <Link href="/" className="self-start text-link hover:underline">
+        Back to portfolio
+      </Link>
       <Suspense fallback={<p className="text-muted">Loading this fund</p>}>
         <Fund params={params} />
       </Suspense>
@@ -24,7 +26,12 @@ export default function FundPage({ params }: PageProps<"/funds/[code]">) {
 async function Fund({ params }: { params: Promise<{ code: string }> }) {
   await connection();
   const [{ code }, { portfolio, problem }] = await Promise.all([params, loadPortfolio()]);
-  if (problem) return <p role="alert" className="panel">{problem}</p>;
+  if (problem)
+    return (
+      <p role="alert" className="panel">
+        {problem}
+      </p>
+    );
 
   const held = portfolio?.holdings.filter((h) => h.schemeCode === code) ?? [];
   if (!portfolio || held.length === 0) return <p className="panel">This fund is not in your latest upload.</p>;
@@ -38,13 +45,13 @@ async function Fund({ params }: { params: Promise<{ code: string }> }) {
   const recent = prices.filter((price) => price.date >= yearsBefore(prices[prices.length - 1].date, 5));
   const details = data?.details;
 
-  const cost = details?.expenseRatioDate;
-
   return (
     <>
       <header>
         <h1 className="text-xl font-semibold">{fundName}</h1>
-        <p className="text-muted">{shortCategory(category)}, {fundHouse}</p>
+        <p className="text-muted">
+          {shortCategory(category)}, {fundHouse}
+        </p>
       </header>
       <Strip
         items={[
@@ -53,7 +60,10 @@ async function Fund({ params }: { params: Promise<{ code: string }> }) {
           { label: "Your gain", value: formatPercent(total.gainPercent) },
           { label: "Units", value: formatNumber(units) },
           { label: "Average cost", value: units > 0 ? `₹${formatNumber(total.invested / units)}` : "n/a" },
-          { label: fromFile ? "Price in your file" : `Price, ${formatDate(priceDate)}`, value: `₹${formatNumber(lastPrice)}` },
+          {
+            label: fromFile ? "Price in your file" : `Price, ${formatDate(priceDate)}`,
+            value: `₹${formatNumber(lastPrice)}`,
+          },
         ]}
       />
       <RefreshNotice lastRefresh={portfolio.lastRefresh} />
@@ -82,26 +92,36 @@ async function Fund({ params }: { params: Promise<{ code: string }> }) {
           title="Risk"
           note={`${stats.from && stats.upTo ? `${formatDate(stats.from)} to ${formatDate(stats.upTo)}. ` : ""}Volatility is how much the price swings in a typical year. Largest fall is the worst drop from a high point.`}
           rows={[
-            ["Volatility", stats.volatility === null ? "n/a" : `${stats.volatility.toFixed(2)}%`],
+            ["Volatility", formatPlainPercent(stats.volatility)],
             ["Largest fall", formatPercent(stats.largestFall)],
           ]}
         />
         <Facts
           title="Cost and size"
-          note={cost ? `Cost as of ${formatDate(cost)}.` : ""}
+          note={details?.expenseRatioDate ? `Cost as of ${formatDate(details.expenseRatioDate)}.` : ""}
           rows={[
-            ["Yearly cost", details?.expenseRatio ? `${details.expenseRatio.toFixed(2)}%` : "n/a"],
+            ["Yearly cost", formatPlainPercent(details?.expenseRatio || null)],
             ["Fund size", details?.sizeCrore ? `${formatRupees(details.sizeCrore)} crore` : "n/a"],
           ]}
         />
       </div>
       <section className="panel flex flex-col gap-3">
-        <h2 className="text-[15px] font-semibold">Price of one unit{recent.length > 1 && ` since ${formatDate(recent[0].date)}`}</h2>
+        <h2 className="text-[15px] font-semibold">
+          Price of one unit{recent.length > 1 && ` since ${formatDate(recent[0].date)}`}
+        </h2>
         {recent.length > 1 ? (
-          <LineChart exact dates={recent.map((p) => p.date)} series={[{ name: "Price", values: recent.map((p) => p.nav) }]} />
+          <LineChart
+            exact
+            dates={recent.map((p) => p.date)}
+            series={[{ name: "Price", values: recent.map((p) => p.nav) }]}
+          />
         ) : (
           <p className="text-muted">
-            No price history yet. <Link href="/data" className="text-link underline">Refresh it on the Data page</Link>.
+            No price history yet.{" "}
+            <Link href="/data" className="text-link underline">
+              Refresh it on the Data page
+            </Link>
+            .
           </p>
         )}
       </section>

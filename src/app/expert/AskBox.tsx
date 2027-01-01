@@ -15,7 +15,12 @@ import { readable } from "./ReviewPanel";
 const transport = new DefaultChatTransport<ExpertMessage>({
   api: "/api/expert/ask",
   prepareSendMessagesRequest: ({ messages }) => ({
-    body: { question: messages.at(-1)?.parts.map((part) => (part.type === "text" ? part.text : "")).join("") },
+    body: {
+      question: messages
+        .at(-1)
+        ?.parts.map((part) => (part.type === "text" ? part.text : ""))
+        .join(""),
+    },
   }),
 });
 
@@ -25,7 +30,9 @@ export function AskBox() {
   const [stopped, setStopped] = useState(false);
   const { messages, sendMessage, setMessages, status, error, stop, clearError } = useChat<ExpertMessage>({ transport });
   const running = status === "submitted" || status === "streaming";
-  const question = messages.find((message) => message.role === "user")?.parts.find((part) => part.type === "text")?.text;
+  const question = messages
+    .find((message) => message.role === "user")
+    ?.parts.find((part) => part.type === "text")?.text;
   const parts = messages.find((message) => message.role === "assistant")?.parts ?? [];
   const answer = parts.find((part) => part.type === "data-answer")?.data;
 
@@ -40,7 +47,9 @@ export function AskBox() {
 
   return (
     <section className="panel flex flex-col gap-3">
-      <label htmlFor="ask" className="text-[15px] font-semibold">Ask about your funds</label>
+      <label htmlFor="ask" className="text-[15px] font-semibold">
+        Ask about your funds
+      </label>
       <form
         className="flex flex-wrap gap-2.5"
         onSubmit={(event) => {
@@ -60,9 +69,21 @@ export function AskBox() {
         />
         {running ? (
           // The keys keep these two apart. Without them React turns Stop into Ask during the click, and the click then sends the form again.
-          <button key="stop" type="button" className="button-quiet" onClick={() => { setStopped(true); void stop(); }}>Stop</button>
+          <button
+            key="stop"
+            type="button"
+            className="button-quiet"
+            onClick={() => {
+              setStopped(true);
+              void stop();
+            }}
+          >
+            Stop
+          </button>
         ) : (
-          <button key="ask" type="submit" className="button-quiet" disabled={!input.trim()}>Ask</button>
+          <button key="ask" type="submit" className="button-quiet" disabled={!input.trim()}>
+            Ask
+          </button>
         )}
       </form>
       <p id="ask-privacy" className="text-[13px] text-muted">

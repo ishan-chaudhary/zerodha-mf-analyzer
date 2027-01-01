@@ -13,6 +13,12 @@ export function formatPercent(n: number | null): string {
   return `${n > 0 ? "+" : ""}${n.toFixed(2)}%`;
 }
 
+/** For figures that are not a gain or a loss, such as a cost: no plus sign. */
+export const formatPlainPercent = (n: number | null | undefined) => (n == null ? "n/a" : `${n.toFixed(2)}%`);
+
+/** 1 -> "1 fund", 3 -> "3 funds" */
+export const countFunds = (n: number) => `${n} ${n === 1 ? "fund" : "funds"}`;
+
 /** For chart axes: 1200000 is "₹12L". */
 export const formatShortRupees = (n: number) => `₹${shortNumber.format(n)}`;
 
@@ -31,7 +37,11 @@ export const shortCategory = (category: string) => category.replace(/^[^-]*schem
 
 /** "Tata ELSS - Tax Saver Fund - Direct Plan" -> "Tata ELSS", for tight places. */
 export const shortFundName = (name: string) =>
-  name.replace(/\s*-?\s*\b(direct|regular)\b.*$/i, "").replace(/\s*-?\s*tax saver/i, "").replace(/\s+fund$/i, "").trim() || name;
+  name
+    .replace(/\s*-?\s*\b(direct|regular)\b.*$/i, "")
+    .replace(/\s*-?\s*tax saver/i, "")
+    .replace(/\s+fund$/i, "")
+    .trim() || name;
 
 const month = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 /** "2026-11-30" -> "November 2026" */

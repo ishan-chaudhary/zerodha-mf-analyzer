@@ -58,7 +58,8 @@ export function findStockList(grids: string[][][], fundName: string): StockList 
   if (!table) return null;
 
   const { asOf, rows } = table;
-  const reject = (problem: string) => new ImportError(`${problem}, so this file was not used. Its layout may have changed.`);
+  const reject = (problem: string) =>
+    new ImportError(`${problem}, so this file was not used. Its layout may have changed.`);
   const held = add(rows.filter((row) => !row.future));
   const scale = held < 1.5 ? 100 : 1; // some files write 100% as 1
   const { ok, total } = addsTo100(rows, scale);
@@ -161,7 +162,8 @@ function findTables(grid: string[][]): Table[] {
     if (weight === null) {
       // A heading, or a stock under 0.01%, which files mark with a symbol.
       if (/^total\b/i.test(row.find(Boolean) ?? "")) previousEnd = i + 1;
-      else if (!isin && name && !/\btotal\b/i.test(name)) inFutures = /derivative|future|option/i.test(name) && !/margin/i.test(name);
+      else if (!isin && name && !/\btotal\b/i.test(name))
+        inFutures = /derivative|future|option/i.test(name) && !/margin/i.test(name);
       return;
     }
     previousEnd = i + 1;
@@ -177,11 +179,16 @@ function findTables(grid: string[][]): Table[] {
 function futuresHeader(row: string[], table: Table | undefined) {
   const weight = row.findIndex(isWeightHeader);
   const name = row.findIndex(isNameHeader);
-  return table && weight !== -1 && name !== -1 && row.some((cell) => /long\s*\/\s*short/i.test(cell)) ? { table, name, weight } : null;
+  return table && weight !== -1 && name !== -1 && row.some((cell) => /long\s*\/\s*short/i.test(cell))
+    ? { table, name, weight }
+    : null;
 }
 
 /** Adds a future to the stock of the same name: "Bank One Ltd. 29.12.2026" goes with "Bank One Ltd.". */
-function addFuture(row: string[], { table, name, weight }: { table: Table; name: number; weight: number }): "end" | undefined {
+function addFuture(
+  row: string[],
+  { table, name, weight }: { table: Table; name: number; weight: number },
+): "end" | undefined {
   if (/\btotal$/i.test(row[name] ?? "")) return "end";
   const stockName = plain((row[name] ?? "").replace(/\s*\d{1,2}[./-]\d{1,2}[./-]\d{4}$/, ""));
   const stock = table.rows.find((held) => held.isin && plain(held.name) === stockName);
@@ -201,7 +208,11 @@ function headerColumns(row: string[]) {
 }
 
 /** Letters and digits only, to compare names that differ in capitals and punctuation. */
-export const plain = (text: string) => text.toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]/g, "");
+export const plain = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/&/g, "and")
+    .replace(/[^a-z0-9]/g, "");
 
 /** The date a title gives, as YYYY-MM-DD. "As on 30 Nov 2026" wins over any other line with a date. */
 function findDate(title: string[][]): string | null {
@@ -229,7 +240,7 @@ function readDate(text: string): string | null {
   m = find(`${MONTH}\\s+(\\d{1,2})(?:st|nd|rd|th)?[\\s,]+(\\d{4})`); // November 30, 2026
   if (m) return isoDate(+m[3], monthNumber(m[1]), +m[2]);
   m = find("(\\d{1,2})[-/.](\\d{1,2})[-/.](\\d{4}|\\d{2})\\b"); // 30/11/2026 or 30-11-26, day first
-  if (m) return isoDate(+m[3] % 100 + 2000, +m[2], +m[1]);
+  if (m) return isoDate((+m[3] % 100) + 2000, +m[2], +m[1]);
   m = find(`\\b${MONTH}[\\s,-]+(\\d{4})`); // November 2026, which means its last day
   return m ? isoDate(+m[2], monthNumber(m[1]) + 1, 0) : null;
 }

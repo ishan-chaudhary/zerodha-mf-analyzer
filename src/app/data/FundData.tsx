@@ -28,7 +28,9 @@ export function FundData({ names, funds, lastRefresh, stockLists, similarFunds }
             <tr>
               <th scope="col">Data</th>
               <th scope="col">Source</th>
-              <th scope="col" className="num">Funds covered</th>
+              <th scope="col" className="num">
+                Funds covered
+              </th>
               <th scope="col">As of</th>
               <th scope="col">Status</th>
             </tr>
@@ -38,7 +40,9 @@ export function FundData({ names, funds, lastRefresh, stockLists, similarFunds }
               <tr key={row.data}>
                 <th scope="row">{row.data}</th>
                 <td>{row.source}</td>
-                <td className="num">{row.covered} of {row.total}</td>
+                <td className="num">
+                  {row.covered} of {row.total}
+                </td>
                 <td>{row.asOf ? formatDate(row.asOf) : "n/a"}</td>
                 <td className={`font-semibold ${row.ok ? "text-on-keep" : "text-on-review"}`}>{row.status}</td>
               </tr>
@@ -46,21 +50,27 @@ export function FundData({ names, funds, lastRefresh, stockLists, similarFunds }
           </tbody>
         </table>
       </div>
-      {sources.filter((row) => row.missing.length > 0).map((row) => (
-        <p key={row.data} className="text-[13px] text-muted">
-          {row.source} has no {row.data.toLowerCase()} for {row.missing.map((code) => names.get(code)).join(", ")}.
-          {row.data === "Costs and size" && (
-            <>
-              {" "}
-              <a href={AMFI_COSTS} target="_blank" rel="noreferrer" className="text-link underline">Look up the yearly cost on AMFI&apos;s site</a>
-            </>
-          )}
-        </p>
-      ))}
+      {sources
+        .filter((row) => row.missing.length > 0)
+        .map((row) => (
+          <p key={row.data} className="text-[13px] text-muted">
+            {row.source} has no {row.data.toLowerCase()} for {row.missing.map((code) => names.get(code)).join(", ")}.
+            {row.data === "Costs and size" && (
+              <>
+                {" "}
+                <a href={AMFI_COSTS} target="_blank" rel="noreferrer" className="text-link underline">
+                  Look up the yearly cost on AMFI&apos;s site
+                </a>
+              </>
+            )}
+          </p>
+        ))}
       {problems.length > 0 && (
         <ul className="flex list-disc flex-col gap-1 pl-5 text-[13px] text-muted">
           {problems.map(({ source, fund, message }, i) => (
-            <li key={i}>{[source, fund].filter(Boolean).join(", ")}: {message}</li>
+            <li key={i}>
+              {[source, fund].filter(Boolean).join(", ")}: {message}
+            </li>
           ))}
         </ul>
       )}

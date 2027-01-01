@@ -13,12 +13,7 @@
  * Column names come from the file, so they are checked for personal details before anything is sent.
  */
 import "server-only";
-import {
-  generateText,
-  NoObjectGeneratedError,
-  NoOutputGeneratedError,
-  Output,
-} from "ai";
+import { generateText, NoObjectGeneratedError, NoOutputGeneratedError, Output } from "ai";
 import type { LanguageModel } from "ai";
 import { z } from "zod";
 import { geminiProblem } from "@/agent/geminiProblem";
@@ -178,7 +173,5 @@ function explain(error: unknown): ImportError {
   // Everything else: offline or timed out. Log it for the developer.
   // The request held no personal data, so neither does the error.
   console.error("Gemini column mapping failed:", error);
-  return new ImportError(
-    "Gemini could not be reached to read this new file format. Try again in a few minutes.",
-  );
+  return new ImportError("Gemini could not be reached to read this new file format. Try again in a few minutes.");
 }

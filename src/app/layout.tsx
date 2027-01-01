@@ -9,7 +9,11 @@ import { loadPortfolio } from "./loadPortfolio";
 import { SideMenu } from "./SideMenu";
 import "./globals.css";
 
-const sans = IBM_Plex_Sans({ variable: "--font-plex-sans", subsets: ["latin", "latin-ext"], weight: ["400", "500", "600"] });
+const sans = IBM_Plex_Sans({
+  variable: "--font-plex-sans",
+  subsets: ["latin", "latin-ext"],
+  weight: ["400", "500", "600"],
+});
 const mono = IBM_Plex_Mono({ variable: "--font-plex-mono", subsets: ["latin", "latin-ext"], weight: ["500"] });
 
 export const metadata: Metadata = {

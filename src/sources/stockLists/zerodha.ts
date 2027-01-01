@@ -15,6 +15,9 @@ export const zerodha: StockListSite = {
     if (!code) return null;
     const wanted = new RegExp(`/${code} ?- ?Monthly Portfolio ${month} ${year}`, "i");
     const links = fileLinks(await getText(PAGE, options), PAGE);
-    return onlyFrom(["assets.zerodhafundhouse.com"], links.find((link) => wanted.test(decodeURI(link))));
+    return onlyFrom(
+      ["assets.zerodhafundhouse.com"],
+      links.find((link) => wanted.test(decodeURI(link))),
+    );
   },
 };

@@ -72,7 +72,8 @@ async function Portfolio() {
           />
         ) : (
           <p className="text-muted">
-            Your growth starts from {formatDate(points[0].date)}, your first upload. The chart appears once there is a newer price.
+            Your growth starts from {formatDate(points[0].date)}, your first upload. The chart appears once there is a
+            newer price.
           </p>
         )}
       </section>
@@ -81,7 +82,12 @@ async function Portfolio() {
   );
 }
 
-type FundTableProps = { holdings: SnapshotHolding[]; total: number; funds: Map<string, FundData>; review: Review | null };
+type FundTableProps = {
+  holdings: SnapshotHolding[];
+  total: number;
+  funds: Map<string, FundData>;
+  review: Review | null;
+};
 
 function FundTable({ holdings, total, funds, review }: FundTableProps) {
   const sorted = [...holdings].sort((a, b) => b.currentValue - a.currentValue);
@@ -98,12 +104,24 @@ function FundTable({ holdings, total, funds, review }: FundTableProps) {
             <tr>
               <th scope="col">Fund</th>
               <th scope="col">Verdict</th>
-              <th scope="col" className="num">Invested</th>
-              <th scope="col" className="num">Worth</th>
-              <th scope="col" className="num">Share</th>
-              <th scope="col" className="num">Your gain</th>
-              <th scope="col" className="num">Fund, 3 years</th>
-              <th scope="col" className="num">Fund, 5 years</th>
+              <th scope="col" className="num">
+                Invested
+              </th>
+              <th scope="col" className="num">
+                Worth
+              </th>
+              <th scope="col" className="num">
+                Share
+              </th>
+              <th scope="col" className="num">
+                Your gain
+              </th>
+              <th scope="col" className="num">
+                Fund, 3 years
+              </th>
+              <th scope="col" className="num">
+                Fund, 5 years
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -145,7 +163,8 @@ function FundTable({ holdings, total, funds, review }: FundTableProps) {
         </table>
       </div>
       <p className="text-[13px] text-muted">
-        3 and 5 years are the fund&apos;s own return per year, not yours{upTo && `, up to ${formatDate(upTo)}`}. Click a fund to see why a return is n/a.
+        3 and 5 years are the fund&apos;s own return per year, not yours{upTo && `, up to ${formatDate(upTo)}`}. Click a
+        fund to see why a return is n/a.
       </p>
     </section>
   );

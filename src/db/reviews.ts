@@ -1,10 +1,17 @@
 import "server-only";
 import type { Db } from "mongodb";
-import type { CheckedQuote, VerdictPick } from "@/agent/checks";
+import type { VerdictPick } from "@/agent/choices";
+import type { CheckedQuote } from "@/agent/quotes";
 import type { FundFacts } from "@/services/fundFacts";
 
 /** A verdict that passed every check, with the facts it was based on. */
-export type SavedVerdict = Omit<VerdictPick, "reasons"> & { name: string; summary: string; reasons: CheckedQuote[]; wouldChange: string; facts: FundFacts };
+export type SavedVerdict = Omit<VerdictPick, "reasons"> & {
+  name: string;
+  summary: string;
+  reasons: CheckedQuote[];
+  wouldChange: string;
+  facts: FundFacts;
+};
 
 export type Review = { reviewedAt: Date; verdicts: SavedVerdict[] };
 

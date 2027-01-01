@@ -10,6 +10,9 @@ export const tata: StockListSite = {
     const { year, month } = monthParts(date);
     const wanted = new RegExp(`/Monthly Portfolio as on \\w+ ${month},? ${year}`, "i");
     const links = fileLinks(await getText(PAGE, options), PAGE);
-    return onlyFrom(["www.tatamutualfund.com"], links.find((link) => wanted.test(decodeURI(link))));
+    return onlyFrom(
+      ["www.tatamutualfund.com"],
+      links.find((link) => wanted.test(decodeURI(link))),
+    );
   },
 };

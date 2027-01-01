@@ -1,6 +1,6 @@
 import "server-only";
 import { MongoServerSelectionError } from "mongodb";
-import { ExpertError } from "@/agent/expert";
+import { ExpertError } from "@/agent/expertError";
 import { ImportError } from "@/importers/readSheet";
 import { DATABASE_DOWN } from "./loadPortfolio";
 

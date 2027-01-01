@@ -1,4 +1,5 @@
-import { askExpert, ExpertError } from "@/agent/expert";
+import { askExpert } from "@/agent/expert";
+import { ExpertError } from "@/agent/expertError";
 import { latestReview } from "@/db/reviews";
 import { streamExpert } from "../stream";
 

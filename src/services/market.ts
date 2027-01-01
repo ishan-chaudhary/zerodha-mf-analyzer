@@ -31,9 +31,17 @@ type UpdateOptions = MarketDeps & {
  * one download per past date has everyone's price back then, so four downloads cover all of India.
  */
 export async function updateMarket({
-  db, schemes, report, now, loadPastPrices = (date) => fetchPastPrices(date), loadCosts = (month) => fetchCosts(month),
+  db,
+  schemes,
+  report,
+  now,
+  loadPastPrices = (date) => fetchPastPrices(date),
+  loadCosts = (month) => fetchCosts(month),
 }: UpdateOptions): Promise<void> {
-  const asOf = schemes.map((scheme) => scheme.navDate).sort().at(-1);
+  const asOf = schemes
+    .map((scheme) => scheme.navDate)
+    .sort()
+    .at(-1);
   if (!asOf) return;
   const weekBefore = new Date(Date.parse(asOf) - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const plans = schemes.filter((s) => s.plan === "direct" && s.isGrowth && s.navDate > weekBefore); // older ones have closed
@@ -61,7 +69,8 @@ export async function updateMarket({
   async function latestCosts(): Promise<Costs> {
     const month = new Date(Date.UTC(now.getFullYear(), now.getMonth(), 0)).toISOString().slice(0, 7); // the last full one
     const saved = await getSavedCosts(db);
-    const asMap = (list: [string, number, string][]): Costs => new Map(list.map(([name, cost, date]) => [name, { cost, date }]));
+    const asMap = (list: [string, number, string][]): Costs =>
+      new Map(list.map(([name, cost, date]) => [name, { cost, date }]));
     if (saved?.month === month) return asMap(saved.costs);
     try {
       const fresh = await loadCosts(month);
@@ -106,7 +115,11 @@ export function compareWithSimilar({ funds }: Market, schemeCode: string): Compa
 /** The official costs of some funds, by scheme code. */
 export async function officialCosts(db: Db): Promise<Map<string, { cost: number; date: string }>> {
   const market = await getMarket(db);
-  return new Map(market?.funds.flatMap((f) => (f.cost && f.costDate ? [[f.schemeCode, { cost: f.cost, date: f.costDate }] as const] : [])));
+  return new Map(
+    market?.funds.flatMap((f) =>
+      f.cost && f.costDate ? [[f.schemeCode, { cost: f.cost, date: f.costDate }] as const] : [],
+    ),
+  );
 }
 
 /** The similar funds line of the Data page, in the same shape as the others from dataStatus. */
@@ -120,7 +133,12 @@ export function marketStatus(codes: string[], market: Market | null, run: Refres
   if (run?.problems.some((problem) => problem.source === SIMILAR_FUNDS)) status = "Last refresh failed";
   else if (market && isRefreshDue(run, now)) status = "Refresh due";
   return {
-    data: SIMILAR_FUNDS, source: "AMFI", covered: compared.length, total: codes.length,
-    asOf: market?.asOf ?? null, status, ok: status === "Up to date",
+    data: SIMILAR_FUNDS,
+    source: "AMFI",
+    covered: compared.length,
+    total: codes.length,
+    asOf: market?.asOf ?? null,
+    status,
+    ok: status === "Up to date",
   };
 }

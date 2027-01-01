@@ -44,7 +44,8 @@ export function fileLinks(page: string, base: string): string[] {
 export function onlyFrom(hosts: string[], url: string | null | undefined): string | null {
   if (!url) return null;
   const { protocol, host } = new URL(url);
-  if (protocol !== "https:" || !hosts.includes(host)) throw new Error(`The download link points to an unexpected site, ${host}`);
+  if (protocol !== "https:" || !hosts.includes(host))
+    throw new Error(`The download link points to an unexpected site, ${host}`);
   return url;
 }
 

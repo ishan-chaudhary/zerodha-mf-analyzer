@@ -7,10 +7,7 @@ const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 type SchemeListDoc = { _id: "amfi"; fetchedAt: Date; schemes: Scheme[] };
 
 /** AMFI's fund list, downloaded at most once a day. If a download fails, the old copy is used. */
-export async function getSchemes(
-  db: Db,
-  load: () => Promise<Scheme[]> = () => fetchSchemes(),
-): Promise<Scheme[]> {
+export async function getSchemes(db: Db, load: () => Promise<Scheme[]> = () => fetchSchemes()): Promise<Scheme[]> {
   const lists = db.collection<SchemeListDoc>("schemeLists");
   const saved = await lists.findOne({ _id: "amfi" });
   if (saved && Date.now() - saved.fetchedAt.getTime() < MAX_AGE_MS) return saved.schemes;

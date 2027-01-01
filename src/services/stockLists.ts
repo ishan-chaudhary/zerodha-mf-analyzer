@@ -1,5 +1,6 @@
 import "server-only";
 import type { Db } from "mongodb";
+import { uniqueFunds } from "@/analytics/portfolio";
 import { saveStockList, type FundData, type RefreshRun, type StoredStockList } from "@/db/fundData";
 import { savedSchemes } from "@/db/schemes";
 import { latestSnapshot, type SnapshotHolding } from "@/db/snapshots";
@@ -28,7 +29,8 @@ export function neededMonth(now = new Date()): string {
   return new Date(Date.UTC(now.getFullYear(), now.getMonth() - monthsBack, 0)).toISOString().slice(0, 10);
 }
 
-const isCurrent = (fund: FundData | undefined, now: Date) => (fund?.stockList?.asOf ?? "") >= neededMonth(now).slice(0, 7);
+const isCurrent = (fund: FundData | undefined, now: Date) =>
+  (fund?.stockList?.asOf ?? "") >= neededMonth(now).slice(0, 7);
 
 /** BharatStock has the lists of fund houses whose own sites block downloads, once you add a key. */
 const usesBharatStock = (fundHouse: string) => !siteFor(fundHouse).findFile && bharatStockKey() !== null;
@@ -57,7 +59,9 @@ export function stockListStatus(holdings: Fund[], funds: Funds, run: RefreshRun 
   else if (outdated > 0) status = run ? "Refresh due" : "Not refreshed yet";
   return {
     data: STOCK_LISTS,
-    source: compared.some((fund) => usesBharatStock(fund.fundHouse)) ? `Fund house websites, ${BHARAT_STOCK}` : "Fund house websites",
+    source: compared.some((fund) => usesBharatStock(fund.fundHouse))
+      ? `Fund house websites, ${BHARAT_STOCK}`
+      : "Fund house websites",
     covered: dates.length,
     total: compared.length,
     asOf: dates.sort()[0] ?? null,
@@ -116,8 +120,14 @@ export async function updateStockLists({ db, holdings, names, funds, load, repor
       for (const { schemeCode, fundName, fundHouse } of sameHouse) {
         try {
           const list = await load(names.get(schemeCode) ?? fundName, fundHouse, month);
-          if (!list) throw new Error(usesBharatStock(fundHouse) ? `${BHARAT_STOCK} has no ${month.slice(0, 7)} list yet` : `${fundHouse} has no file for ${month.slice(0, 7)} on its site yet`);
-          if (list.asOf.slice(0, 7) !== month.slice(0, 7)) throw new Error(`The file is from ${list.asOf}, not ${month}`);
+          if (!list)
+            throw new Error(
+              usesBharatStock(fundHouse)
+                ? `${BHARAT_STOCK} has no ${month.slice(0, 7)} list yet`
+                : `${fundHouse} has no file for ${month.slice(0, 7)} on its site yet`,
+            );
+          if (list.asOf.slice(0, 7) !== month.slice(0, 7))
+            throw new Error(`The file is from ${list.asOf}, not ${month}`);
           await saveStockList(db, schemeCode, list);
         } catch (error) {
           report(STOCK_LISTS, fundName, error);
@@ -156,7 +166,8 @@ export async function importStockLists(
     }
   }
   if (saved.length > 0) return { saved, asOf };
-  throw problem ?? new ImportError("None of your funds are in this file. Check that it is the monthly portfolio of the right fund.");
+  throw (
+    problem ??
+    new ImportError("None of your funds are in this file. Check that it is the monthly portfolio of the right fund.")
+  );
 }
-
-const uniqueFunds = <F extends Fund>(holdings: F[]) => [...new Map(holdings.map((h) => [h.schemeCode, h])).values()];

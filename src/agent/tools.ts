@@ -29,7 +29,7 @@ import { tool } from "ai";
 import { z } from "zod";
 import type { Review } from "@/db/reviews";
 import type { Figure, FundFacts } from "@/services/fundFacts";
-import { possibleVerdicts, standing } from "./checks";
+import { possibleVerdicts, standing } from "./judge";
 
 const schemeCodes = z.array(z.string()).describe("schemeCodes from listFunds. Ask for all the funds you need at once");
 
@@ -42,7 +42,9 @@ export function createTools(facts: FundFacts[], lastReview: Review | null = null
   const forFunds = <T extends object>(codes: string[], read: (fund: FundFacts) => T) =>
     codes.map((code) => {
       const fund = facts.find((f) => f.schemeCode === code);
-      return fund ? { schemeCode: code, name: fund.name, ...read(fund) } : { schemeCode: code, error: "No such fund. Use listFunds." };
+      return fund
+        ? { schemeCode: code, name: fund.name, ...read(fund) }
+        : { schemeCode: code, error: "No such fund. Use listFunds." };
     });
 
   return {
@@ -52,7 +54,13 @@ export function createTools(facts: FundFacts[], lastReview: Review | null = null
       inputSchema: z.object({}), // no arguments
       execute: async () =>
         facts.map(({ schemeCode, name, type, measures, notes }, i) => ({
-          schemeCode, name, type, possibleVerdicts: possibleVerdicts(facts[i]), history: measures.history.value, share: measures.share.value, notes,
+          schemeCode,
+          name,
+          type,
+          possibleVerdicts: possibleVerdicts(facts[i]),
+          history: measures.history.value,
+          share: measures.share.value,
+          notes,
         })),
     }),
 
@@ -62,8 +70,14 @@ export function createTools(facts: FundFacts[], lastReview: Review | null = null
       inputSchema: z.object({ schemeCodes }),
       execute: async ({ schemeCodes }) =>
         forFunds(schemeCodes, ({ measures: { year1, year3, year5, cost, volatility, largestFall } }) => ({
-          year1: year1.value, year3: year3.value, year5: year5.value, returnsUpTo: year1.asOf ?? year3.asOf,
-          cost: cost.value, costAsOf: cost.asOf, volatility: volatility.value, largestFall: largestFall.value,
+          year1: year1.value,
+          year3: year3.value,
+          year5: year5.value,
+          returnsUpTo: year1.asOf ?? year3.asOf,
+          cost: cost.value,
+          costAsOf: cost.asOf,
+          volatility: volatility.value,
+          largestFall: largestFall.value,
         })),
     }),
 
@@ -73,8 +87,12 @@ export function createTools(facts: FundFacts[], lastReview: Review | null = null
       inputSchema: z.object({ schemeCodes }),
       execute: async ({ schemeCodes }) =>
         forFunds(schemeCodes, ({ similarFunds, indexFund, measures: { year1, year3, year5, cost } }) => ({
-          similarFunds, indexFund,
-          year1: compared("year1", year1), year3: compared("year3", year3), year5: compared("year5", year5), cost: compared("cost", cost),
+          similarFunds,
+          indexFund,
+          year1: compared("year1", year1),
+          year3: compared("year3", year3),
+          year5: compared("year5", year5),
+          cost: compared("cost", cost),
         })),
     }),
 
@@ -84,7 +102,9 @@ export function createTools(facts: FundFacts[], lastReview: Review | null = null
       inputSchema: z.object({ schemeCodes }),
       execute: async ({ schemeCodes }) =>
         // The top few are enough for a verdict, and every extra number costs tokens.
-        forFunds(schemeCodes, ({ overlaps }) => ({ overlaps: overlaps.filter((other, i) => i < 4 || other.percent >= 50) })),
+        forFunds(schemeCodes, ({ overlaps }) => ({
+          overlaps: overlaps.filter((other, i) => i < 4 || other.percent >= 50),
+        })),
     }),
 
     getDataFreshness: tool({
@@ -92,19 +112,29 @@ export function createTools(facts: FundFacts[], lastReview: Review | null = null
       inputSchema: z.object({}),
       execute: async () =>
         facts.map(({ schemeCode, name, measures, overlaps }) => ({
-          schemeCode, name, prices: measures.year1.asOf, cost: measures.cost.asOf, stockList: overlaps[0]?.asOf ?? "none, or nothing to compare",
+          schemeCode,
+          name,
+          prices: measures.year1.asOf,
+          cost: measures.cost.asOf,
+          stockList: overlaps[0]?.asOf ?? "none, or nothing to compare",
         })),
     }),
 
     getLastReview: tool({
-      description: "The verdicts of the last review the user saw, with the reasons and the date. Use it when the user asks about a verdict.",
+      description:
+        "The verdicts of the last review the user saw, with the reasons and the date. Use it when the user asks about a verdict.",
       inputSchema: z.object({}),
       execute: async () =>
         lastReview
           ? {
               reviewedAt: lastReview.reviewedAt.toISOString().slice(0, 10),
               verdicts: lastReview.verdicts.map(({ schemeCode, name, verdict, summary, reasons, wouldChange }) => ({
-                schemeCode, name, verdict, summary, reasons, wouldChange,
+                schemeCode,
+                name,
+                verdict,
+                summary,
+                reasons,
+                wouldChange,
               })),
             }
           : { message: "The funds have not been reviewed yet." },
@@ -114,8 +144,9 @@ export function createTools(facts: FundFacts[], lastReview: Review | null = null
 
 /** Models are weak at comparing decimals: this one called 11.92 lower than 11.80. So the tool compares. */
 const compared = (metric: Parameters<typeof standing>[0], { value, similar, indexFund }: Figure) => ({
-  fund: value, similar, indexFund,
+  fund: value,
+  similar,
+  indexFund,
   againstSimilar: value === null || similar === null ? null : standing(metric, value, similar),
   againstIndexFund: value === null || indexFund === null ? null : standing(metric, value, indexFund),
 });
-

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { ExpertMessage, LookupPart } from "@/agent/messages";
-import { formatDate, formatPercent, shortFundName } from "../format";
+import { formatDate, formatPercent, formatPlainPercent, shortFundName } from "../format";
 import { VerdictPill } from "./VerdictPill";
 
 /**
@@ -47,24 +47,46 @@ function Lookup({ part }: { part: LookupPart }) {
 
     case "tool-getMetrics":
       return (
-        <LookupTable title="Returns and costs" columns={["1 year", "3 years", "5 years", "Yearly cost", "Volatility", "Largest fall"]}>
+        <LookupTable
+          title="Returns and costs"
+          columns={["1 year", "3 years", "5 years", "Yearly cost", "Volatility", "Largest fall"]}
+        >
           {found(part.output).map((fund) => (
-            <Row key={fund.schemeCode} name={fund.name} cells={[
-              formatPercent(fund.year1), formatPercent(fund.year3), formatPercent(fund.year5),
-              plainPercent(fund.cost), plainPercent(fund.volatility), plainPercent(fund.largestFall),
-            ]} />
+            <Row
+              key={fund.schemeCode}
+              name={fund.name}
+              cells={[
+                formatPercent(fund.year1),
+                formatPercent(fund.year3),
+                formatPercent(fund.year5),
+                formatPlainPercent(fund.cost),
+                formatPlainPercent(fund.volatility),
+                formatPlainPercent(fund.largestFall),
+              ]}
+            />
           ))}
         </LookupTable>
       );
 
     case "tool-compareWithSimilar":
       return (
-        <LookupTable title="Compared with similar funds" columns={["3 years", "Similar", "5 years", "Similar", "Yearly cost", "Similar"]}>
+        <LookupTable
+          title="Compared with similar funds"
+          columns={["3 years", "Similar", "5 years", "Similar", "Yearly cost", "Similar"]}
+        >
           {found(part.output).map(({ schemeCode, name, year3, year5, cost }) => (
-            <Row key={schemeCode} name={name} cells={[
-              formatPercent(year3.fund), formatPercent(year3.similar), formatPercent(year5.fund), formatPercent(year5.similar),
-              plainPercent(cost.fund), plainPercent(cost.similar),
-            ]} />
+            <Row
+              key={schemeCode}
+              name={name}
+              cells={[
+                formatPercent(year3.fund),
+                formatPercent(year3.similar),
+                formatPercent(year5.fund),
+                formatPercent(year5.similar),
+                formatPlainPercent(cost.fund),
+                formatPlainPercent(cost.similar),
+              ]}
+            />
           ))}
         </LookupTable>
       );
@@ -86,7 +108,11 @@ function Lookup({ part }: { part: LookupPart }) {
               </li>
             ))}
           </ul>
-          {without.length > 0 && <p className="mt-2 text-[13px] text-muted first:mt-0">No figure for {without.join(", ")}: no shares in it, or its stock list is missing.</p>}
+          {without.length > 0 && (
+            <p className="mt-2 text-[13px] text-muted first:mt-0">
+              No figure for {without.join(", ")}: no shares in it, or its stock list is missing.
+            </p>
+          )}
         </LookupBox>
       );
     }
@@ -95,18 +121,32 @@ function Lookup({ part }: { part: LookupPart }) {
       return (
         <LookupTable title="How recent the data is" columns={["Prices", "Yearly cost", "Stock list"]}>
           {part.output.map((fund) => (
-            <Row key={fund.schemeCode} name={fund.name} cells={[fund.prices, fund.cost, fund.stockList].map((date) => (date && /^\d{4}-/.test(date) ? formatDate(date) : "None"))} />
+            <Row
+              key={fund.schemeCode}
+              name={fund.name}
+              cells={[fund.prices, fund.cost, fund.stockList].map((date) =>
+                date && /^\d{4}-/.test(date) ? formatDate(date) : "None",
+              )}
+            />
           ))}
         </LookupTable>
       );
 
     case "tool-getLastReview":
-      if (!part.output.verdicts) return <LookupBox title="Last review"><p className="text-muted">{part.output.message}</p></LookupBox>;
+      if (!part.output.verdicts)
+        return (
+          <LookupBox title="Last review">
+            <p className="text-muted">{part.output.message}</p>
+          </LookupBox>
+        );
       return (
         <LookupBox title={`Review of ${formatDate(part.output.reviewedAt)}`}>
           <ul className="flex flex-col gap-2">
             {part.output.verdicts.map(({ schemeCode, name, verdict }) => (
-              <li key={schemeCode} className="flex items-center justify-between gap-3">{shortFundName(name)}<VerdictPill verdict={verdict} /></li>
+              <li key={schemeCode} className="flex items-center justify-between gap-3">
+                {shortFundName(name)}
+                <VerdictPill verdict={verdict} />
+              </li>
             ))}
           </ul>
         </LookupBox>
@@ -115,10 +155,13 @@ function Lookup({ part }: { part: LookupPart }) {
 }
 
 /** Leaves out codes the model got wrong. The tool told the model, and it asks again. */
-const found = <T extends object>(rows: T[]) => rows.filter((row): row is Exclude<T, { error: string }> => !("error" in row));
+const found = <T extends object>(rows: T[]) =>
+  rows.filter((row): row is Exclude<T, { error: string }> => !("error" in row));
 
 /** Each pair once, highest first. The tool lists a pair under both of its funds. */
-function overlapPairs(funds: { schemeCode: string; name: string; overlaps: { schemeCode: string; name: string; percent: number }[] }[]) {
+function overlapPairs(
+  funds: { schemeCode: string; name: string; overlaps: { schemeCode: string; name: string; percent: number }[] }[],
+) {
   const pairs = new Map(
     funds.flatMap((fund) =>
       fund.overlaps.map((other) => {
@@ -129,8 +172,6 @@ function overlapPairs(funds: { schemeCode: string; name: string; overlaps: { sch
   );
   return [...pairs.values()].sort((a, b) => b.percent - a.percent).slice(0, 10);
 }
-
-const plainPercent = (value: number | null) => (value === null ? "n/a" : `${value.toFixed(2)}%`);
 
 function LookupBox({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -148,7 +189,11 @@ function LookupTable({ title, columns, children }: { title: string; columns: str
         <thead>
           <tr>
             <th scope="col">Fund</th>
-            {columns.map((column, i) => <th key={i} scope="col" className="num">{column}</th>)}
+            {columns.map((column, i) => (
+              <th key={i} scope="col" className="num">
+                {column}
+              </th>
+            ))}
           </tr>
         </thead>
         <tbody>{children}</tbody>
@@ -161,7 +206,11 @@ function Row({ name, cells }: { name: string; cells: string[] }) {
   return (
     <tr>
       <th scope="row">{shortFundName(name)}</th>
-      {cells.map((cell, i) => <td key={i} className="num whitespace-nowrap">{cell}</td>)}
+      {cells.map((cell, i) => (
+        <td key={i} className="num whitespace-nowrap">
+          {cell}
+        </td>
+      ))}
     </tr>
   );
 }

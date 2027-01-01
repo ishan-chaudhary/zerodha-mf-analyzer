@@ -44,7 +44,9 @@ export function UploadForm({ today, lastUpload }: { today: string; lastUpload: s
   return (
     <>
       {message && (
-        <p role="alert" className="rounded-md bg-review px-4.5 py-3 text-on-review">{message}</p>
+        <p role="alert" className="rounded-md bg-review px-4.5 py-3 text-on-review">
+          {message}
+        </p>
       )}
       {preview ? (
         <PreviewPanel
@@ -157,9 +159,15 @@ function PreviewPanel({ preview, today, pending, onCancel, onReadAgain, onConfir
               <tr>
                 <th scope="col">In your file</th>
                 <th scope="col">Official fund</th>
-                <th scope="col" className="num">Units</th>
-                <th scope="col" className="num">Invested</th>
-                <th scope="col" className="num">Worth</th>
+                <th scope="col" className="num">
+                  Units
+                </th>
+                <th scope="col" className="num">
+                  Invested
+                </th>
+                <th scope="col" className="num">
+                  Worth
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -170,7 +178,9 @@ function PreviewPanel({ preview, today, pending, onCancel, onReadAgain, onConfir
                     {match.status === "matched" ? (
                       <>
                         {match.scheme.name}
-                        <div className="text-xs text-muted">{planLabel(match.scheme)}, {match.scheme.isin}</div>
+                        <div className="text-xs text-muted">
+                          {planLabel(match.scheme)}, {match.scheme.isin}
+                        </div>
                       </>
                     ) : (
                       <FundPicker

@@ -30,5 +30,7 @@ async function read<T extends object>(db: Db, id: string): Promise<T | null> {
 }
 
 async function write<T extends object>(db: Db, id: string, value: T): Promise<void> {
-  await db.collection<{ _id: string; value: object }>("market").updateOne({ _id: id }, { $set: { value } }, { upsert: true });
+  await db
+    .collection<{ _id: string; value: object }>("market")
+    .updateOne({ _id: id }, { $set: { value } }, { upsert: true });
 }

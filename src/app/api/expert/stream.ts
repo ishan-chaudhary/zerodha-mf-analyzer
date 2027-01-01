@@ -1,7 +1,8 @@
 import "server-only";
 import { createUIMessageStream, createUIMessageStreamResponse, type UIMessageStreamWriter } from "ai";
 import type { Db } from "mongodb";
-import { ExpertError, type ExpertMessage } from "@/agent/expert";
+import { ExpertError } from "@/agent/expertError";
+import type { ExpertMessage } from "@/agent/messages";
 import { problemMessage } from "@/app/actionResult";
 import { getDb } from "@/db/client";
 import { loadFacts, type FundFacts } from "@/services/fundFacts";

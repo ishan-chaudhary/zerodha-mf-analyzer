@@ -32,13 +32,23 @@ type GetOptions = SourceOptions & {
 export async function get<T>(
   url: string,
   read: (response: Response) => Promise<T>,
-  { fetcher = fetch, wait = sleep, site = new URL(url).host, tries = 3, timeoutMs = 10_000, init, refusals }: GetOptions = {},
+  {
+    fetcher = fetch,
+    wait = sleep,
+    site = new URL(url).host,
+    tries = 3,
+    timeoutMs = 10_000,
+    init,
+    refusals,
+  }: GetOptions = {},
 ): Promise<T | null> {
   for (let attempt = 1; ; attempt++) {
     try {
-      const response = await fetcher(url, { ...init, signal: AbortSignal.timeout(timeoutMs), cache: "no-store" }).catch(() => {
-        throw new SiteDownError(`${site} did not answer`);
-      });
+      const response = await fetcher(url, { ...init, signal: AbortSignal.timeout(timeoutMs), cache: "no-store" }).catch(
+        () => {
+          throw new SiteDownError(`${site} did not answer`);
+        },
+      );
       if (response.status === 404) return null;
       if (refusals?.[response.status]) throw new RefusedError(refusals[response.status]);
       if (!response.ok) throw new SiteDownError(`${site} replied with status ${response.status}`);

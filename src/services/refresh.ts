@@ -1,5 +1,6 @@
 import "server-only";
 import type { Db } from "mongodb";
+import { uniqueFunds } from "@/analytics/portfolio";
 import type { Price } from "@/analytics/returns";
 import { addPrices, getFundData, saveRefresh, updateFund, type RefreshRun } from "@/db/fundData";
 import { savedSchemes, saveSchemes } from "@/db/schemes";
@@ -114,7 +115,10 @@ export async function refresh({
       db,
       holdings: heldNow,
       names: new Map(schemes.map((scheme) => [scheme.schemeCode, scheme.name])),
-      funds: await getFundData(db, heldNow.map((fund) => fund.schemeCode)),
+      funds: await getFundData(
+        db,
+        heldNow.map((fund) => fund.schemeCode),
+      ),
       load: loadStockList,
       report,
       now,
@@ -125,17 +129,20 @@ export async function refresh({
   // AMFI's cost is the official one, so it replaces the other site's. This comes last, because both
   // write to the same place.
   const official = await officialCosts(db);
-  const saved = await getFundData(db, heldNow.map((fund) => fund.schemeCode));
+  const saved = await getFundData(
+    db,
+    heldNow.map((fund) => fund.schemeCode),
+  );
   for (const { schemeCode } of heldNow) {
     const found = official.get(schemeCode);
     if (!found) continue;
     const sizeCrore = saved.get(schemeCode)?.details?.sizeCrore ?? null;
-    await updateFund(db, schemeCode, { details: { expenseRatio: found.cost, expenseRatioDate: found.date, sizeCrore } });
+    await updateFund(db, schemeCode, {
+      details: { expenseRatio: found.cost, expenseRatioDate: found.date, sizeCrore },
+    });
   }
 
   const run = { finishedAt: new Date(), problems };
   await saveRefresh(db, run);
   return run;
 }
-
-const uniqueFunds = (holdings: SnapshotHolding[]) => [...new Map(holdings.map((h) => [h.schemeCode, h])).values()];

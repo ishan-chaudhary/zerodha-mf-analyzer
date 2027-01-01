@@ -35,17 +35,27 @@ export function NeedsFile({ funds }: { funds: Needed }) {
               {funds.length === 1 ? `${funds[0].fundName} needs a file` : `${funds.length} funds need a file`}
             </h2>
             <p>
-              {funds.every((fund) => !fund.problem) && "These fund house websites don't allow automatic downloads. To skip this step, add a free BharatStock key (see the README). Or "}{funds.every((fund) => !fund.problem) ? "get" : "Get"} the {formatMonth(funds[0].month)} monthly portfolio file from the fund house&apos;s website, then upload it here.
+              {funds.every((fund) => !fund.problem) &&
+                "These fund house websites don't allow automatic downloads. To skip this step, add a free BharatStock key (see the README). Or "}
+              {funds.every((fund) => !fund.problem) ? "get" : "Get"} the {formatMonth(funds[0].month)} monthly portfolio
+              file from the fund house&apos;s website, then upload it here.
             </p>
           </div>
           <ul className="flex flex-col gap-3">
             {houses.map(([house, list]) => (
-              <li key={house} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1.5 border-t border-needs-edge pt-3">
+              <li
+                key={house}
+                className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1.5 border-t border-needs-edge pt-3"
+              >
                 <div>
                   <p className="font-semibold text-ink">{list.map((fund) => fund.fundName).join(", ")}</p>
-                  {list.flatMap((fund) => fund.problem ?? []).map((problem, i) => (
-                    <p key={i} className="text-[13px]">The automatic download failed: {problem}</p>
-                  ))}
+                  {list
+                    .flatMap((fund) => fund.problem ?? [])
+                    .map((problem, i) => (
+                      <p key={i} className="text-[13px]">
+                        The automatic download failed: {problem}
+                      </p>
+                    ))}
                 </div>
                 <a href={list[0].page} target="_blank" rel="noreferrer" className="button-quiet">
                   Open {house.replace(/ Mutual Fund$/, "")} page
@@ -71,7 +81,9 @@ export function NeedsFile({ funds }: { funds: Needed }) {
       )}
       <ul aria-live="polite" className="flex flex-col gap-1 empty:hidden">
         {messages.map(({ ok, text }, i) => (
-          <li key={i} className={ok ? "text-on-keep" : "text-on-review"}>{text}</li>
+          <li key={i} className={ok ? "text-on-keep" : "text-on-review"}>
+            {text}
+          </li>
         ))}
       </ul>
     </section>
@@ -83,7 +95,11 @@ async function uploadOne(file: File): Promise<{ ok: boolean; text: string }> {
   const form = new FormData();
   form.set("file", file);
   const result = await uploadStockLists(form).catch(() => null);
-  if (!result) return { ok: false, text: `${file.name}: the app did not respond. Check that it is still running, then try again.` };
+  if (!result)
+    return {
+      ok: false,
+      text: `${file.name}: the app did not respond. Check that it is still running, then try again.`,
+    };
   if (!result.ok) return { ok: false, text: `${file.name}: ${result.message}` };
   return { ok: true, text: `Saved the ${formatMonth(result.data.asOf)} list of ${result.data.saved.join(", ")}.` };
 }

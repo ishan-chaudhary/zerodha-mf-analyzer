@@ -1,5 +1,8 @@
 import type { Stock } from "@/importers/stockLists";
 
+/** From this percentage, two funds do much the same job. */
+export const HIGH_OVERLAP = 50;
+
 export type SharedStock = { isin: string; name: string; a: number; b: number; shared: number };
 
 /**
@@ -36,7 +39,11 @@ export function largestStocks(funds: { name: string; worth: number; stocks: Stoc
   for (const fund of funds) {
     for (const { isin, name, weight } of fund.stocks) {
       const seen = byIsin.get(isin) ?? { isin, name, worth: 0, heldBy: [] };
-      byIsin.set(isin, { ...seen, worth: seen.worth + (fund.worth * weight) / 100, heldBy: [...seen.heldBy, fund.name] });
+      byIsin.set(isin, {
+        ...seen,
+        worth: seen.worth + (fund.worth * weight) / 100,
+        heldBy: [...seen.heldBy, fund.name],
+      });
     }
   }
   return [...byIsin.values()]

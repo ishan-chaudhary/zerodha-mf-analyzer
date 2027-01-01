@@ -87,18 +87,36 @@ export function LineChart({ dates, series, exact = false }: Props) {
             onKeyDown={step}
             onBlur={() => setActive(null)}
           >
-            <svg aria-hidden viewBox={`0 0 1000 ${HEIGHT}`} preserveAspectRatio="none" className="block h-[190px] w-full overflow-visible">
+            <svg
+              aria-hidden
+              viewBox={`0 0 1000 ${HEIGHT}`}
+              preserveAspectRatio="none"
+              className="block h-[190px] w-full overflow-visible"
+            >
               {ticks.map((tick) => (
                 <path key={tick} d={`M0 ${yOf(tick)}H1000`} className="stroke-line" vectorEffect="non-scaling-stroke" />
               ))}
               <polygon points={`0,${HEIGHT} ${points(series[0].values)} 1000,${HEIGHT}`} className="fill-chart/10" />
-              {series.map((s, i) => (
-                <polyline key={s.name} points={points(s.values)} fill="none" strokeWidth={2} strokeLinejoin="round" className={LINE[i]} vectorEffect="non-scaling-stroke" />
-              )).reverse()}
+              {series
+                .map((s, i) => (
+                  <polyline
+                    key={s.name}
+                    points={points(s.values)}
+                    fill="none"
+                    strokeWidth={2}
+                    strokeLinejoin="round"
+                    className={LINE[i]}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                ))
+                .reverse()}
             </svg>
             {active !== null && (
               <>
-                <span className="pointer-events-none absolute inset-y-0 w-px bg-edge" style={{ left: `${xOf(active) * 100}%` }} />
+                <span
+                  className="pointer-events-none absolute inset-y-0 w-px bg-edge"
+                  style={{ left: `${xOf(active) * 100}%` }}
+                />
                 {series.map((s, i) => (
                   <span
                     key={s.name}
@@ -148,14 +166,22 @@ export function LineChart({ dates, series, exact = false }: Props) {
             <thead>
               <tr>
                 <th scope="col">Month end</th>
-                {series.map((s) => <th key={s.name} scope="col" className="num">{s.name}</th>)}
+                {series.map((s) => (
+                  <th key={s.name} scope="col" className="num">
+                    {s.name}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
               {monthEnds.reverse().map((i) => (
                 <tr key={dates[i]}>
                   <th scope="row">{formatDate(dates[i])}</th>
-                  {series.map((s) => <td key={s.name} className="num">{format(s.values[i])}</td>)}
+                  {series.map((s) => (
+                    <td key={s.name} className="num">
+                      {format(s.values[i])}
+                    </td>
+                  ))}
                 </tr>
               ))}
             </tbody>

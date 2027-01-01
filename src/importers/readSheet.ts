@@ -95,6 +95,9 @@ function findTable(grid: string[][]): Sheet | null {
   const pick = (row: string[]) => columns.map((i) => row[i] ?? "");
   return {
     headers: pick(grid[best.header]),
-    rows: grid.slice(best.header + 1).map(pick).filter((row) => row.some(Boolean)),
+    rows: grid
+      .slice(best.header + 1)
+      .map(pick)
+      .filter((row) => row.some(Boolean)),
   };
 }

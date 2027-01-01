@@ -42,11 +42,18 @@ export function PairGrid({ names, pairs, start }: { names: string[]; pairs: Pair
               {names.map((name, row) => (
                 <tr key={row}>
                   <th scope="row" className="min-w-40 py-1 pr-2 text-left font-medium">
-                    <span aria-hidden className="mr-1.5 inline-block w-5 text-right text-muted">{row + 1}</span>
+                    <span aria-hidden className="mr-1.5 inline-block w-5 text-right text-muted">
+                      {row + 1}
+                    </span>
                     {name}
                   </th>
                   {names.map((other, column) => {
-                    if (row === column) return <td key={column} className="text-center text-xs text-muted">Same</td>;
+                    if (row === column)
+                      return (
+                        <td key={column} className="text-center text-xs text-muted">
+                          Same
+                        </td>
+                      );
                     const index = indexOf(row, column);
                     const { percent } = pairs[index];
                     return (
@@ -98,9 +105,15 @@ function SharedStocks({ pair, a, b }: { pair: Pair; a: string; b: string }) {
             <thead>
               <tr>
                 <th scope="col">Stock</th>
-                <th scope="col" className="num whitespace-normal!">{a}</th>
-                <th scope="col" className="num whitespace-normal!">{b}</th>
-                <th scope="col" className="num">Shared</th>
+                <th scope="col" className="num whitespace-normal!">
+                  {a}
+                </th>
+                <th scope="col" className="num whitespace-normal!">
+                  {b}
+                </th>
+                <th scope="col" className="num">
+                  Shared
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -114,7 +127,9 @@ function SharedStocks({ pair, a, b }: { pair: Pair; a: string; b: string }) {
               ))}
               {more > 0 && (
                 <tr>
-                  <th scope="row" className="font-normal! text-muted">{more} more {more === 1 ? "stock" : "stocks"}</th>
+                  <th scope="row" className="font-normal! text-muted">
+                    {more} more {more === 1 ? "stock" : "stocks"}
+                  </th>
                   <td />
                   <td />
                   <td className="num">{rest.toFixed(1)}%</td>

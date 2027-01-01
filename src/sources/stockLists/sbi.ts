@@ -13,6 +13,9 @@ export const sbi: StockListSite = {
     const reply = await getText(LIST, { ...options, init: postJson(ask) });
     if (/no records found/i.test(reply)) return null;
     const wanted = new RegExp(`/all-schemes-monthly-portfolio.*${month}-${year}`, "i");
-    return onlyFrom(["www.sbimf.com"], fileLinks(reply, PAGE).find((link) => wanted.test(link)));
+    return onlyFrom(
+      ["www.sbimf.com"],
+      fileLinks(reply, PAGE).find((link) => wanted.test(link)),
+    );
   },
 };

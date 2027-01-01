@@ -1,9 +1,13 @@
 import type { InferUITools, UIMessage } from "ai";
 import type { SavedVerdict } from "@/db/reviews";
-import type { CheckedQuote } from "./checks";
+import type { CheckedQuote } from "./quotes";
 import type { createTools } from "./tools";
 
-export type ExpertAnswer = { answer: string; /** The model's own words. */ note: string | null; quotes: (CheckedQuote & { schemeCode: string; name: string })[] };
+export type ExpertAnswer = {
+  answer: string;
+  /** The model's own words. */ note: string | null;
+  quotes: (CheckedQuote & { schemeCode: string; name: string })[];
+};
 
 /**
  * What travels from the expert to the browser.

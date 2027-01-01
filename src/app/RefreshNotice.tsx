@@ -11,7 +11,9 @@ export function RefreshNotice({ lastRefresh }: { lastRefresh: RefreshRun | null 
       {lastRefresh
         ? `Prices and returns were last refreshed on ${formatDate(localDate(lastRefresh.finishedAt))}. `
         : "Returns and growth need public price data. "}
-      <Link href="/data" className="underline">Refresh on the Data page</Link>
+      <Link href="/data" className="underline">
+        Refresh on the Data page
+      </Link>
     </p>
   );
 }

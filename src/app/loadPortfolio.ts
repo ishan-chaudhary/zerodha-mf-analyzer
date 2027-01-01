@@ -8,8 +8,7 @@ import { getMarket } from "@/db/market";
 import { latestReview } from "@/db/reviews";
 import { allSnapshots } from "@/db/snapshots";
 
-export const DATABASE_DOWN =
-  "MongoDB is not running. Open Docker, then run: docker start mongodb";
+export const DATABASE_DOWN = "MongoDB is not running. Open Docker, then run: docker start mongodb";
 
 /**
  * Your holdings at the newest prices, with their history. `portfolio` is null before the first
@@ -18,7 +17,12 @@ export const DATABASE_DOWN =
 export const loadPortfolio = cache(async () => {
   try {
     const db = await getDb();
-    const [uploads, lastRefresh, review, market] = await Promise.all([allSnapshots(db), latestRefresh(db), latestReview(db), getMarket(db)]);
+    const [uploads, lastRefresh, review, market] = await Promise.all([
+      allSnapshots(db),
+      latestRefresh(db),
+      latestReview(db),
+      getMarket(db),
+    ]);
     const latest = uploads.at(-1);
     if (!latest) return { portfolio: null };
 

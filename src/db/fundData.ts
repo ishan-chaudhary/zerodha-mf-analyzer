@@ -29,7 +29,9 @@ type FundDoc = Partial<FundData> & { _id: string }; // the ID is the AMFI scheme
 const funds = (db: Db) => db.collection<FundDoc>("fundData");
 
 export async function getFundData(db: Db, schemeCodes: string[]): Promise<Map<string, FundData>> {
-  const docs = await funds(db).find({ _id: { $in: schemeCodes } }).toArray();
+  const docs = await funds(db)
+    .find({ _id: { $in: schemeCodes } })
+    .toArray();
   return new Map(docs.map(({ _id, prices = [], ...rest }) => [_id, { prices, ...rest }]));
 }
 

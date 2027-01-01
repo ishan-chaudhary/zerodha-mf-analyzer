@@ -1,4 +1,7 @@
-import { answerFrom, possibleVerdicts, standing, verdictFrom, type Point } from "@/agent/checks";
+import { answerFrom } from "@/agent/answer";
+import type { Point } from "@/agent/choices";
+import { possibleVerdicts, standing } from "@/agent/judge";
+import { verdictFrom } from "@/agent/verdict";
 import { facts } from "./facts";
 
 const overlapWith = (schemeCode: string, percent: number, name = `Alpha Nifty 250 Fund ${schemeCode}`) => ({ schemeCode, name, percent, asOf: "2026-11-30" });

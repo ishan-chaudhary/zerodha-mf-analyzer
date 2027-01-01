@@ -1,6 +1,7 @@
 import { APICallError, createUIMessageStream, simulateReadableStream, type InferUIMessageChunk, type UIMessageStreamWriter } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
-import { askExpert, reviewFunds, type ExpertMessage } from "@/agent/expert";
+import { askExpert, reviewFunds } from "@/agent/expert";
+import type { ExpertMessage } from "@/agent/messages";
 import { facts } from "./facts";
 
 const usage = {
