@@ -11,6 +11,7 @@ It is built with Next.js, TypeScript, MongoDB, the Vercel AI SDK and Google Gemi
 | Page | What you see |
 | --- | --- |
 | **Portfolio** | What your funds are worth, your gain, and growth over time |
+| **Net worth** | Everything you own in one total, over time. A step-by-step form asks for the value of each source, such as a pension or a bank deposit, and you can add your own sources |
 | **Overlap** | How much any two funds invest in the same stocks, and your largest stocks across all funds |
 | **Expert** | A verdict for each fund (keep, watch, review or not enough data), and answers to your questions |
 | **Data** | Where you upload files and download fresh data |
@@ -68,6 +69,8 @@ If port 3000 is taken, put `APP_PORT=3001` in `.env` and open that port instead.
 2. Click **Refresh now**. This downloads prices, costs, stock lists and the figures of similar funds. Do it about once a week.
 3. On **Expert**, click **Review my funds**. Do this again after a refresh: a review keeps the figures it was made with.
 
+To track your net worth, open **Net worth**, add each place you keep money, then click **Update my net worth**. Do this about once a month.
+
 ## How it works
 
 ```
@@ -117,7 +120,7 @@ To add a fund house, write its file in `src/sources/stockLists/` and list it in 
 
 ## Privacy
 
-- Your holdings stay in the database on your computer.
+- Your holdings and net worth stay on your computer. Net worth figures are never sent to Gemini or any website.
 - Gemini gets fund names, percentages and public fund data, and the questions you type. To read a new kind of holdings file it gets the column names and a few invented rows. It never gets your units or rupee amounts.
 - The data websites get only fund names and public fund codes.
 - `.env`, `.csv` and `.xlsx` files are kept out of git and out of the Docker image.

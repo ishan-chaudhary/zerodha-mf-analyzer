@@ -2,6 +2,7 @@ import "server-only";
 import { MongoServerSelectionError } from "mongodb";
 import { ExpertError } from "@/agent/expertError";
 import { ImportError } from "@/importers/readSheet";
+import { NetWorthError } from "@/services/netWorth";
 import { DATABASE_DOWN } from "./loadPortfolio";
 
 export type ActionResult<T> = { ok: true; data: T } | { ok: false; message: string };
@@ -16,7 +17,8 @@ export async function run<T>(work: () => Promise<T>): Promise<ActionResult<T>> {
 }
 
 export function problemMessage(error: unknown): string {
-  if (error instanceof ImportError || error instanceof ExpertError) return error.message;
+  const isForUser = [ImportError, ExpertError, NetWorthError].some((kind) => error instanceof kind);
+  if (isForUser) return (error as Error).message;
   if (error instanceof MongoServerSelectionError) return DATABASE_DOWN;
   console.error("Action failed:", error);
   return "Something went wrong. Your saved data is unchanged.";
